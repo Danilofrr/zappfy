@@ -23,20 +23,22 @@ export const Route = createFileRoute("/_authenticated")({
 
     // Verifica role e status da assinatura
     const userId = data.user.id;
-    const [{ data: roles }, { data: sub }] = await Promise.all([
+    // Executa as verificações independentes em paralelo: antes, a busca
+    // das lojas esperava terminar as consultas de perfil/assinatura.
+    const [{ data: roles }, { data: sub }, { data: accessibleStores }] = await Promise.all([
       supabase.from("user_roles").select("role").eq("user_id", userId),
       supabase
         .from("subscriptions")
         .select("status, expires_at, trial_ends_at")
         .eq("user_id", userId)
         .maybeSingle(),
+      (supabase as any).rpc("list_my_accessible_stores"),
     ]);
     const isAdmin = (roles ?? []).some((r: any) => r.role === "admin");
 
     // Resolve loja e permissões quando o login pertence a um funcionário.
     // O bloqueio acontece antes de renderizar a rota, não apenas escondendo o menu.
     if (!isAdmin) {
-      const { data: accessibleStores } = await (supabase as any).rpc("list_my_accessible_stores");
       if (Array.isArray(accessibleStores) && accessibleStores.length === 0) {
         if (location.pathname !== "/sem-acesso") throw redirect({ to: "/sem-acesso" });
       }
