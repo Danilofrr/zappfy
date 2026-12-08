@@ -6,6 +6,7 @@ import { useFinance, useStore, monthRange } from "@/lib/store";
 import { brl, dateOnlyToLocalDate, pct } from "@/lib/format";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { useQuery } from "@tanstack/react-query";
 import {
   DollarSign,
   TrendingUp,
@@ -358,25 +359,30 @@ function Dashboard() {
     });
   }, [state.orders, range.start, range.end]);
 
-  // Contagem de comprovantes no período do filtro principal
-  const [receiptCounts, setReceiptCounts] = useState<Record<string, number>>({});
-  useEffect(() => {
-    let cancel = false;
-    (async () => {
-      if (state.orders.length === 0) return;
+  // A Dashboard mostra só os seis pedidos recentes. Não carregar comprovantes
+  // de todos os pedidos da base a cada atualização em tempo real.
+  const recentOrderIds = useMemo(() => state.orders.slice(0, 6).map((order) => order.id), [state.orders]);
+  const receiptStoreId = access?.storeId;
+  const receiptQuery = useQuery<Record<string, number>>({
+    queryKey: ["dashboard-recent-receipts", receiptStoreId, recentOrderIds.join(",")],
+    enabled: Boolean(receiptStoreId && recentOrderIds.length > 0),
+    staleTime: 60_000,
+    queryFn: async () => {
+      if (!receiptStoreId || !recentOrderIds.length) return {};
       const { data, error } = await supabase
         .from("order_receipts")
-        .select("order_id");
-      if (!cancel && data) {
-        const counts: Record<string, number> = {};
-        data.forEach((r: any) => {
-          counts[r.order_id] = (counts[r.order_id] || 0) + 1;
-        });
-        setReceiptCounts(counts);
-      }
-    })();
-    return () => { cancel = true; };
-  }, [state.orders]);
+        .select("order_id")
+        .eq("store_id", receiptStoreId)
+        .in("order_id", recentOrderIds);
+      if (error) throw error;
+      const counts: Record<string, number> = {};
+      (data ?? []).forEach((receipt) => {
+        counts[receipt.order_id] = (counts[receipt.order_id] || 0) + 1;
+      });
+      return counts;
+    },
+  });
+  const receiptCounts = receiptQuery.data ?? {};
 
 
 
