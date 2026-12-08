@@ -594,19 +594,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // o snapshot completo continua sendo a fonte final de todos os pedidos.
       let ownerLoadCompleted = false;
       if (typeof window !== "undefined" && (window.location.pathname === "/pedidos" || window.location.pathname === "/pedidos/")) {
-        void supabase
-          .from("orders")
-          .select("id,customer,phone,address,district,city,items,total,payment,status,notes,date")
-          .eq("store_id", sid)
-          .order("date", { ascending: false })
-          .limit(60)
-          .then(({ data, error }) => {
+        void (async () => {
+          try {
+            const { data, error } = await supabase
+              .from("orders")
+              .select("id,customer,phone,address,district,city,items,total,payment,status,notes,date")
+              .eq("store_id", sid)
+              .order("date", { ascending: false })
+              .limit(60);
             if (error || !data || ownerLoadCompleted || seq !== loadSeq.current) return;
             setState((current) => ({ ...current, orders: data.map(toOrder) }));
-          })
-          .catch((error) => {
+          } catch (error) {
             console.warn("Prévia de pedidos indisponível; aguardando histórico completo.", error);
-          });
+          }
+        })();
       }
 
       // Snapshot autenticado da loja: uma requisição para todos os dados e,
