@@ -1,4 +1,4 @@
-name: Validate Dashboard and After-sales
+name: Validate Dashboard, Orders and After-sales
 
 on:
   push:
@@ -6,6 +6,8 @@ on:
       - "src/lib/store.tsx"
       - "src/routes/_authenticated/index.tsx"
       - "src/routes/_authenticated/trocas.tsx"
+      - "src/routes/_authenticated/pedidos.tsx"
+      - "src/routes/_authenticated/route.tsx"
       - "supabase/migrations/*after_sales*"
       - "supabase/migrations/*dashboard*"
       - ".github/workflows/validate-dashboard-after-sales.yml"
@@ -25,12 +27,12 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Build application
         run: bun run build
-      - name: Check TypeScript in changed Dashboard and after-sales files
+      - name: Check TypeScript in changed Dashboard and Orders files
         shell: bash
         run: |
           set -euo pipefail
           bunx tsc --noEmit > /tmp/zappfy-tsc.txt 2>&1 || true
-          if grep -E '^src/(lib/store|routes/_authenticated/(index|trocas))\.(ts|tsx)\(' /tmp/zappfy-tsc.txt; then
+          if grep -E '^src/(lib/store|routes/_authenticated/(index|trocas|pedidos|route))\.(ts|tsx)\(' /tmp/zappfy-tsc.txt; then
             echo "TypeScript error in Dashboard or Trocas" >&2
             exit 1
           fi
