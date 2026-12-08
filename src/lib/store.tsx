@@ -506,6 +506,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [activeStoreId]);
 
   const resolveStoreId = useCallback(async (_userId: string, preferredStoreId: string | null) => {
+    // O guard de rotas valida a loja ativa e a função get_my_store_access
+    // valida novamente o usuário. Evitar uma consulta duplicada ao entrar
+    // com uma loja já selecionada acelera a abertura da Dashboard.
+    if (preferredStoreId) return preferredStoreId;
+
     const { data, error } = await (supabase as any).rpc("list_my_accessible_stores");
 
     if (error || !Array.isArray(data) || !data.length) {
