@@ -582,6 +582,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      // Snapshot autenticado da loja: uma requisição em vez de seis e, ao
+      // contrário dos SELECTs REST, não corta o histórico em 1.000 pedidos.
+      // Mantém fallback para a versão anterior enquanto a publicação sincroniza.
+      const { data: ownerSnapshot, error: ownerSnapshotError } = await (supabase as any).rpc(
+        "owner_store_snapshot",
+        { _store_id: sid },
+      );
+      if (seq !== loadSeq.current) return;
+
+      if (!ownerSnapshotError && ownerSnapshot && Array.isArray(ownerSnapshot.orders)) {
+        setState({
+          products: (ownerSnapshot.products ?? []).map(toProduct),
+          orders: (ownerSnapshot.orders ?? []).map(toOrder),
+          expenses: (ownerSnapshot.expenses ?? []).map(toExpense),
+          ads: (ownerSnapshot.ads ?? []).map(toAd),
+          stockMovements: (ownerSnapshot.stock_movements ?? []).map(toMovement),
+          settings: ownerSnapshot.settings ? toSettings(ownerSnapshot.settings) : emptySettings,
+        });
+        return;
+      }
+      if (ownerSnapshotError) {
+        console.warn("Snapshot otimizado indisponível; usando leitura convencional.", ownerSnapshotError);
+      }
+
       const [products, orders, expenses, ads, movements, settings] = await Promise.all([
         supabase
           .from("products")
