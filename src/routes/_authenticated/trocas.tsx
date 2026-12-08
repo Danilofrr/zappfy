@@ -123,7 +123,73 @@ function TrocasPage() {
       setAssignments(next);
     }
   }
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [user, activeStoreId]);
+  useEffect(() => { void load(); /* eslint-disable-next-line */ }, [user?.id, activeStoreId]);
+
+  // Atualiza a aba de Trocas e Devoluções assim que o motoboy finalizar.
+  // A gravação do status "resolvido" é feita no banco de dados, em uma
+  // transação com a conclusão da entrega. O realtime só atualiza a tela.
+  useEffect(() => {
+    if (!user?.id) return;
+    const storeId = activeStoreId ?? user.id;
+    const channel = supabase
+      .channel(`after-sales-completion-${storeId}`)
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "delivery_tracking", filter: `store_id=eq.${storeId}` },
+        (payload) => {
+          const tracking = payload.new as {
+            return_id?: string | null;
+            operation_type?: string | null;
+            status?: string;
+            completed_at?: string | null;
+          };
+          const returnId = tracking.return_id;
+          if (!returnId || !["return", "exchange"].includes(tracking.operation_type || "")) return;
+
+          setAssignments((current) =>
+            current[returnId]
+              ? {
+                  ...current,
+                  [returnId]: {
+                    ...current[returnId],
+                    status: tracking.status || current[returnId].status,
+                    completed_at: tracking.completed_at ?? current[returnId].completed_at,
+                  },
+                }
+              : current,
+          );
+
+          if (tracking.status === "entregue") {
+            setRows((current) => current.map((row) =>
+              row.id === returnId && row.type === "cliente"
+                ? {
+                    ...row,
+                    status: "resolvido",
+                    courier_status: "completed",
+                    courier_completed_at: tracking.completed_at ?? new Date().toISOString(),
+                  }
+                : row,
+            ));
+          }
+        },
+      )
+      .subscribe();
+
+    // Fallback para conexões sem eventos Realtime e para a volta ao app.
+    const refreshVisible = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    const timer = window.setInterval(refreshVisible, 30_000);
+    window.addEventListener("focus", refreshVisible);
+    document.addEventListener("visibilitychange", refreshVisible);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshVisible);
+      document.removeEventListener("visibilitychange", refreshVisible);
+      void supabase.removeChannel(channel);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, activeStoreId]);
 
   const byStatus = useMemo(() => ({
     parado: rows.filter((r) => r.status === "parado_loja"),
