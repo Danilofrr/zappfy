@@ -593,7 +593,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // A prévia é limitada, por loja e somente para proprietários;
       // o snapshot completo continua sendo a fonte final de todos os pedidos.
       let ownerLoadCompleted = false;
-      if (typeof window !== "undefined" && /^\\/pedidos\\/?$/.test(window.location.pathname)) {
+      if (typeof window !== "undefined" && (window.location.pathname === "/pedidos" || window.location.pathname === "/pedidos/")) {
         void supabase
           .from("orders")
           .select("id,customer,phone,address,district,city,items,total,payment,status,notes,date")
