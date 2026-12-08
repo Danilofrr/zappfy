@@ -587,9 +587,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      // Snapshot autenticado da loja: uma requisição em vez de seis e, ao
-      // contrário dos SELECTs REST, não corta o histórico em 1.000 pedidos.
-      // Mantém fallback para a versão anterior enquanto a publicação sincroniza.
+      // Na aba Pedidos, mostrar os primeiros registros assim que chegam,
+      // enquanto o snapshot completo ainda carrega. Isso evita a tela vazia
+      // esperando produtos, financeiro e o histórico inteiro da loja.
+      // A prévia é limitada, por loja e somente para proprietários;
+      // o snapshot completo continua sendo a fonte final de todos os pedidos.
+      let ownerLoadCompleted = false;
+      if (typeof window !== "undefined" && /^\\/pedidos\\/?$/.test(window.location.pathname)) {
+        void supabase
+          .from("orders")
+          .select("id,customer,phone,address,district,city,items,total,payment,status,notes,date")
+          .eq("store_id", sid)
+          .order("date", { ascending: false })
+          .limit(60)
+          .then(({ data, error }) => {
+            if (error || !data || ownerLoadCompleted || seq !== loadSeq.current) return;
+            setState((current) => ({ ...current, orders: data.map(toOrder) }));
+          })
+          .catch((error) => {
+            console.warn("Prévia de pedidos indisponível; aguardando histórico completo.", error);
+          });
+      }
+
+      // Snapshot autenticado da loja: uma requisição para todos os dados e,
+      // ao contrário dos SELECTs REST, sem corte do histórico em 1.000 pedidos.
       const { data: ownerSnapshot, error: ownerSnapshotError } = await (supabase as any).rpc(
         "owner_store_snapshot",
         { _store_id: sid },
@@ -597,6 +618,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (seq !== loadSeq.current) return;
 
       if (!ownerSnapshotError && ownerSnapshot && Array.isArray(ownerSnapshot.orders)) {
+        ownerLoadCompleted = true;
         setState({
           products: (ownerSnapshot.products ?? []).map(toProduct),
           orders: (ownerSnapshot.orders ?? []).map(toOrder),
@@ -642,6 +664,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
       if (seq !== loadSeq.current) return;
 
+      ownerLoadCompleted = true;
       setState({
         products: (products.data ?? []).map(toProduct),
         orders: (orders.data ?? []).map(toOrder),
