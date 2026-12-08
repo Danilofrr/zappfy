@@ -63,6 +63,7 @@ import {
   Paperclip,
   Users,
   MoreHorizontal,
+  Loader2,
 } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
@@ -182,7 +183,7 @@ function formatScheduledDeliveryDate(value: string | null | undefined) {
 }
 
 function PedidosPage() {
-  const { state, addOrder, updateOrder, updateOrderStatus, deleteOrder, hasPermission, access } = useStore();
+  const { state, loading, addOrder, updateOrder, updateOrderStatus, deleteOrder, hasPermission, access } = useStore();
   const { activeStoreId } = useActiveStore();
   const canViewFinancial = hasPermission("finance");
   const isEmployeeMode = access?.isOwner === false;
@@ -811,6 +812,7 @@ function PedidosPage() {
 
   const visibleOrders = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount]);
   const hasMore = filtered.length > visibleOrders.length;
+  const awaitingFirstOrders = loading && state.orders.length === 0;
 
   const dateOptions: { key: DateRangeKey; label: string }[] = [
     { key: "all", label: "Todo período" },
@@ -876,6 +878,13 @@ function PedidosPage() {
           )}
         </div>
       </div>
+
+      {loading && state.orders.length > 0 && (
+        <div role="status" className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+          Exibindo os pedidos mais recentes. Carregando o histórico completo da loja…
+        </div>
+      )}
 
       {/* Date filter */}
       <div className="flex flex-wrap items-center gap-2 mb-3">
@@ -1114,8 +1123,12 @@ function PedidosPage() {
             {/* Mobile / tablet: cards */}
             <div className="lg:hidden space-y-3">
               {filtered.length === 0 && (
-                <div className="rounded-2xl border border-border bg-card px-4 py-10 text-center text-muted-foreground">
-                  Nenhum pedido encontrado.
+                <div role="status" className="rounded-2xl border border-border bg-card px-4 py-10 text-center text-muted-foreground">
+                  {awaitingFirstOrders ? (
+                    <span className="inline-flex items-center gap-2">
+                      <Loader2 className="h-4 w-4 animate-spin text-primary" /> Carregando pedidos…
+                    </span>
+                  ) : loading ? "Carregando o histórico completo…" : "Nenhum pedido encontrado."}
                 </div>
               )}
               {visibleOrders.map((o) => {
@@ -1261,7 +1274,12 @@ function PedidosPage() {
                   {filtered.length === 0 && (
                     <tr>
                       <td colSpan={canViewFinancial ? 10 : 9} className="px-4 py-10 text-center text-muted-foreground">
-                        Nenhum pedido encontrado.
+                        {awaitingFirstOrders ? (
+                          <span role="status" className="inline-flex items-center gap-2">
+                            <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                            Carregando pedidos…
+                          </span>
+                        ) : loading ? "Carregando o histórico completo…" : "Nenhum pedido encontrado."}
                       </td>
                     </tr>
                   )}
