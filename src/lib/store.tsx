@@ -3,6 +3,8 @@ import { supabase } from "@/integrations/supabase/client";
 import type { User } from "@supabase/supabase-js";
 import { toast } from "sonner";
 import { dateOnlyToLocalDate } from "@/lib/format";
+import { lookupStoreAccess, recoverVerifiedAccess, type StoreAccess, type VerifiedStoreAccess } from "@/lib/store-access";
+export type { StoreAccess } from "@/lib/store-access";
 
 export type Product = {
   id: string;
@@ -398,19 +400,15 @@ const toSettings = (r: any): Settings => ({
 });
 
 
-export type StoreAccess = {
-  storeId: string;
-  ownerId: string;
-  isOwner: boolean;
-  role: string;
-  permissions: string[];
-};
+type AccessStatus = "loading" | "ready" | "unavailable" | "denied";
 
 type Ctx = {
   state: State;
   loading: boolean;
   user: User | null;
   access: StoreAccess | null;
+  accessStatus: AccessStatus;
+  retryAccess: () => void;
   hasPermission: (permission: string) => boolean;
   addProduct: (p: Omit<Product, "id">) => Promise<void>;
   updateProduct: (id: string, p: Partial<Product>) => Promise<void>;
@@ -496,78 +494,74 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<User | null>(null);
   const [access, setAccess] = useState<StoreAccess | null>(null);
+  const [accessStatus, setAccessStatus] = useState<AccessStatus>("loading");
   const [activeStoreId, setActiveStoreId] = useState<string | null>(() => readActiveStoreId());
   const activeStoreIdRef = useRef<string | null>(activeStoreId);
+  const verifiedAccess = useRef<VerifiedStoreAccess | null>(null);
+  const authUserId = useRef<string | null>(null);
   const loadedFor = useRef<string | null>(null);
+  const loadingFor = useRef<{ key: string } | null>(null);
   const loadSeq = useRef(0);
+  const resolveSeq = useRef(0);
 
-  useEffect(() => {
-    activeStoreIdRef.current = activeStoreId;
-  }, [activeStoreId]);
+  const clearAccess = useCallback(() => {
+    verifiedAccess.current = null;
+    setAccess(null);
+    setState(emptyState);
+  }, []);
 
-  const resolveStoreId = useCallback(async (_userId: string, preferredStoreId: string | null) => {
-    // O guard de rotas valida a loja ativa e a função get_my_store_access
-    // valida novamente o usuário. Evitar uma consulta duplicada ao entrar
-    // com uma loja já selecionada acelera a abertura da Dashboard.
+  const resolveStoreId = useCallback(async (preferredStoreId: string | null) => {
+    // O guard de rotas e o servidor ainda validam a loja selecionada.
     if (preferredStoreId) return preferredStoreId;
 
     const { data, error } = await (supabase as any).rpc("list_my_accessible_stores");
-
-    if (error || !Array.isArray(data) || !data.length) {
-      setAccess(null);
-      return preferredStoreId;
-    }
-
-    const validPreferred = preferredStoreId ? data.find((store: any) => store.id === preferredStoreId) : null;
-    const fallback = data.find((store: any) => store.is_default) ?? data[0];
-    const selected = validPreferred ?? fallback;
-    const resolved = selected?.id ?? preferredStoreId;
-
-    if (resolved) {
-      setAccess({
-        storeId: resolved,
-        ownerId: selected.owner_id,
-        isOwner: Boolean(selected.is_owner),
-        role: selected.member_role || (selected.is_owner ? "owner" : "employee"),
-        permissions: Array.isArray(selected.permissions) ? selected.permissions : [],
-      });
-    } else {
-      setAccess(null);
-    }
-
-    if (typeof window !== "undefined" && resolved !== preferredStoreId) {
-      try {
-        if (resolved) localStorage.setItem(ACTIVE_STORE_KEY, resolved);
-      } catch {}
-    }
-
-    return resolved;
+    if (error || !Array.isArray(data)) throw error ?? new Error("Lista de lojas indisponível");
+    const selected = data.find((store: any) => store.is_default) ?? data[0];
+    return (selected?.id ?? null) as string | null;
   }, []);
 
   const loadAll = useCallback(async (userId: string, storeId: string | null) => {
+    if (authUserId.current !== userId) return;
+    const sid = storeId ?? userId;
     const seq = ++loadSeq.current;
-    setLoading(true);
+    const previous = verifiedAccess.current;
+    if (!previous || previous.userId !== userId || previous.access.storeId !== sid) {
+      clearAccess();
+      setAccessStatus("loading");
+      setLoading(true);
+    }
     try {
-      const sid = storeId ?? userId;
-      const { data: accessData, error: accessError } = await (supabase as any).rpc("get_my_store_access", {
-        _store_id: sid,
-      });
-      if (accessError || !accessData) {
-        if (seq === loadSeq.current) {
-          setAccess(null);
-          setState(emptyState);
-        }
+      const result = await lookupStoreAccess(
+        sid,
+        () => (supabase as any).rpc("get_my_store_access", { _store_id: sid }),
+        () => (supabase as any).rpc("list_my_accessible_stores"),
+      );
+      if (seq !== loadSeq.current || authUserId.current !== userId) return;
+
+      if (result.status === "denied") {
+        // Revogação real: não usar as permissões antigas.
+        clearAccess();
+        setAccessStatus("denied");
+        return;
+      }
+      if (result.status === "unavailable") {
+        // Falha temporária não equivale a perder acesso à loja.
+        // Manter apenas o acesso recente e verificado DESSE login/loja
+        // durante uma janela curta de recuperação; nunca conceder novos módulos.
+        if (!recoverVerifiedAccess(verifiedAccess.current, userId, sid)) clearAccess();
+        setAccessStatus("unavailable");
         return;
       }
 
-      const nextAccess: StoreAccess = {
-        storeId: accessData.store_id,
-        ownerId: accessData.owner_id,
-        isOwner: Boolean(accessData.is_owner),
-        role: accessData.role || (accessData.is_owner ? "owner" : "employee"),
-        permissions: Array.isArray(accessData.permissions) ? accessData.permissions : [],
-      };
-      if (seq === loadSeq.current) setAccess(nextAccess);
+      const nextAccess = result.access;
+      const last = verifiedAccess.current?.access;
+      if (last && ((last.isOwner && !nextAccess.isOwner) ||
+          (!nextAccess.isOwner && last.permissions.some((permission) => !nextAccess.permissions.includes(permission))))) {
+        setState(emptyState);
+      }
+      verifiedAccess.current = { userId, access: nextAccess, verifiedAt: Date.now() };
+      setAccess(nextAccess);
+      setAccessStatus("ready");
 
       if (!nextAccess.isOwner) {
         const { data: snapshot, error: snapshotError } = await (supabase as any).rpc("team_store_snapshot", {
@@ -683,52 +677,68 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
-  }, []);
+  }, [clearAccess]);
 
-  const loadForUser = useCallback(async (userId: string, preferredStoreId: string | null) => {
-    const resolvedStoreId = await resolveStoreId(userId, preferredStoreId);
+  const loadForUser = useCallback(async (userId: string, preferredStoreId: string | null, force = false) => {
+    if (authUserId.current !== userId) return;
+    const request = ++resolveSeq.current;
+    let resolvedStoreId: string | null;
+    try {
+      resolvedStoreId = await resolveStoreId(preferredStoreId);
+    } catch {
+      if (request !== resolveSeq.current || authUserId.current !== userId) return;
+      setAccessStatus("unavailable");
+      setLoading(false);
+      return;
+    }
+    if (request !== resolveSeq.current || authUserId.current !== userId) return;
     if (activeStoreIdRef.current !== resolvedStoreId) {
       activeStoreIdRef.current = resolvedStoreId;
       setActiveStoreId(resolvedStoreId);
     }
+    if (resolvedStoreId) {
+      try { localStorage.setItem(ACTIVE_STORE_KEY, resolvedStoreId); } catch {}
+    }
 
     const key = `${userId}:${resolvedStoreId ?? userId}`;
-    if (loadedFor.current !== key) {
-      loadedFor.current = key;
+    if (loadingFor.current?.key === key || (!force && loadedFor.current === key)) return;
+    const inFlight = { key };
+    loadedFor.current = key;
+    loadingFor.current = inFlight;
+    try {
       await loadAll(userId, resolvedStoreId);
+    } finally {
+      if (loadingFor.current === inFlight) loadingFor.current = null;
     }
   }, [loadAll, resolveStoreId]);
 
   useEffect(() => {
     let mounted = true;
-    supabase.auth.getSession().then(async ({ data }) => {
-      if (!mounted) return;
-      const sessionUser = data.session?.user ?? null;
-      setUser(sessionUser);
-      if (sessionUser) {
-        await loadForUser(sessionUser.id, activeStoreIdRef.current ?? readActiveStoreId());
-      } else {
-        setLoading(false);
-      }
-    });
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       const u = session?.user ?? null;
-      setUser((prev) => {
-        if (prev && u && prev.id !== u.id) {
-          loadedFor.current = null;
-          setAccess(null);
-          setState(emptyState);
-        }
-        return u;
-      });
-      if ((event === "SIGNED_IN" || event === "USER_UPDATED") && u) {
-        loadForUser(u.id, activeStoreIdRef.current ?? readActiveStoreId());
-      }
-      if (event === "SIGNED_OUT") {
+      const nextUserId = u?.id ?? null;
+      if (authUserId.current !== nextUserId || event === "SIGNED_OUT") {
+        // Invalida qualquer resposta pendente antes de trocar a identidade.
+        authUserId.current = nextUserId;
         loadSeq.current += 1;
+        resolveSeq.current += 1;
         loadedFor.current = null;
-        setAccess(null);
-        setState(emptyState);
+        loadingFor.current = null;
+        clearAccess();
+        setAccessStatus(nextUserId ? "loading" : "denied");
+        setLoading(Boolean(nextUserId));
+      }
+      setUser(u);
+      if (u && (event === "INITIAL_SESSION" || event === "SIGNED_IN" || event === "USER_UPDATED")) {
+        // Não iniciar outras requisições Supabase dentro do callback de auth:
+        // ele pode executar enquanto a sessão está bloqueada para atualização.
+        setTimeout(() => {
+          if (mounted && authUserId.current === u.id) {
+            void loadForUser(u.id, readActiveStoreId() ?? activeStoreIdRef.current, event === "USER_UPDATED");
+          }
+        }, 0);
+      } else if (!u) {
+        setLoading(false);
       }
       if (event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "USER_UPDATED" || event === "PASSWORD_RECOVERY") {
         const evMap = {
@@ -748,20 +758,33 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }).catch(() => {});
       }
     });
-    return () => { mounted = false; sub.subscription.unsubscribe(); };
-  }, [loadForUser]);
+    return () => {
+      mounted = false;
+      sub.subscription.unsubscribe();
+      loadSeq.current += 1;
+      resolveSeq.current += 1;
+      loadedFor.current = null;
+      loadingFor.current = null;
+    };
+  }, [clearAccess, loadForUser]);
 
   // Reage a troca de loja ativa (StoreSwitcher dispara CustomEvent)
   useEffect(() => {
     if (typeof window === "undefined") return;
     const onChange = (e: Event) => {
       const id = (e as CustomEvent).detail?.id ?? readActiveStoreId();
-      activeStoreIdRef.current = id;
-      setActiveStoreId(id);
-      if (user) {
-        loadedFor.current = `${user.id}:${id ?? user.id}`;
-        loadAll(user.id, id);
+      if (activeStoreIdRef.current !== id) {
+        loadSeq.current += 1;
+        resolveSeq.current += 1;
+        loadedFor.current = null;
+        loadingFor.current = null;
+        clearAccess();
+        setAccessStatus("loading");
+        setLoading(true);
+        activeStoreIdRef.current = id;
+        setActiveStoreId(id);
       }
+      if (user && authUserId.current === user.id) void loadForUser(user.id, id, true);
     };
     const onStorage = (e: StorageEvent) => {
       if (e.key === ACTIVE_STORE_KEY) onChange(new CustomEvent("zappfy:active-store-change", { detail: { id: e.newValue } }));
@@ -772,11 +795,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("zappfy:active-store-change", onChange as EventListener);
       window.removeEventListener("storage", onStorage);
     };
-  }, [user, loadAll]);
+  }, [user, clearAccess, loadForUser]);
 
   // Realtime: novos pedidos do checkout público entram direto na dashboard
   useEffect(() => {
-    if (!user || !access?.isOwner) return;
+    if (!user || !access?.isOwner || access.storeId !== (activeStoreId ?? user.id)) return;
     const sid = activeStoreId ?? user.id;
     const channel = supabase
       .channel(`orders-${sid}`)
@@ -835,18 +858,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => { supabase.removeChannel(channel); };
   }, [user, activeStoreId, access?.isOwner]);
 
+  const retryAccess = useCallback(() => {
+    const id = authUserId.current;
+    if (id) void loadForUser(id, readActiveStoreId() ?? activeStoreIdRef.current, true);
+  }, [loadForUser]);
+
   useEffect(() => {
-    if (!user || !access || access.isOwner) return;
+    // Funcionários revalidam as permissões periodicamente, inclusive quando
+    // a primeira leitura falhou. Falhas transitórias tentam novamente mais cedo.
+    if (!user || (access?.isOwner && accessStatus === "ready")) return;
     const interval = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        void loadAll(user.id, activeStoreIdRef.current);
-      }
-    }, 30000);
-    return () => window.clearInterval(interval);
-  }, [user, access?.isOwner, access?.storeId, loadAll]);
+      if (document.visibilityState === "visible") retryAccess();
+    }, accessStatus === "unavailable" ? 5000 : 30000);
+    window.addEventListener("online", retryAccess);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("online", retryAccess);
+    };
+  }, [user?.id, access?.isOwner, accessStatus, retryAccess]);
 
   const value: Ctx = useMemo(() => ({
-    state, loading, user, access,
+    state, loading, user, access, accessStatus, retryAccess,
     hasPermission(permission: string) {
       return Boolean(access?.isOwner || access?.permissions.includes(permission));
     },
@@ -1401,7 +1433,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       loadedFor.current = null;
       if (typeof window !== "undefined") window.location.href = "/auth";
     },
-  }), [state, loading, user, access, activeStoreId, loadAll]);
+  }), [state, loading, user, access, accessStatus, retryAccess, activeStoreId, loadAll]);
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

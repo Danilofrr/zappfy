@@ -25,6 +25,8 @@ import {
   Plug,
   Percent,
   UsersRound,
+  Loader2,
+  RefreshCw,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
@@ -81,24 +83,12 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [open, setOpen] = useState(false);
 
-  const { state, signOut, user, access, hasPermission } = useStore();
+  const { signOut, user, access, accessStatus, retryAccess, hasPermission } = useStore();
   const { sidebarLogo } = usePlatformLogo();
   const employeeName =
     (user?.user_metadata?.full_name as string | undefined)?.trim() ||
     user?.email?.split("@")[0] ||
     "Funcionário";
-
-  const primaryMobile = [
-    { to: "/", label: "Dashboard", icon: LayoutDashboard },
-    { to: "/pedidos", label: "Pedidos", icon: ShoppingCart },
-    { to: "/produtos", label: "Estoque", icon: Boxes },
-    { to: "/financeiro", label: "Financeiro", icon: Wallet },
-  ].filter((item) => {
-    const permission = permissionForPath(item.to);
-    if (!access) return false;
-    if (access.isOwner) return true;
-    return permission !== "owner" && (permission === null || hasPermission(permission));
-  });
 
   const canSeeNavItem = (to: string) => {
     if (!access) return false;
@@ -107,6 +97,17 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
     if (permission === "owner") return false;
     return permission === null || hasPermission(permission);
   };
+
+  const primaryMobile = [
+    { to: "/", label: "Dashboard", icon: LayoutDashboard },
+    { to: "/pedidos", label: "Pedidos", icon: ShoppingCart },
+    { to: "/produtos", label: "Estoque", icon: Boxes },
+    { to: "/financeiro", label: "Financeiro", icon: Wallet },
+  ].filter((item) => canSeeNavItem(item.to));
+
+  const visibleGroups = navGroups
+    .map((group) => ({ ...group, items: group.items.filter((item) => canSeeNavItem(item.to)) }))
+    .filter((group) => group.items.length > 0);
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -160,18 +161,39 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
               </button>
             </div>
 
-            <nav className="flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-4">
-              {navGroups.map((group) => {
-                const visibleItems = group.items.filter((item) => canSeeNavItem(item.to));
-                if (visibleItems.length === 0) return null;
-
+            <nav aria-label="Menu principal" className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-3 space-y-4">
+              {accessStatus === "unavailable" && (
+                <div role="status" className="rounded-lg border border-border bg-card px-3 py-2.5 text-xs text-muted-foreground">
+                  <p>{access ? "Reconectando às permissões..." : "Não foi possível carregar suas permissões."}</p>
+                  <button type="button" onClick={retryAccess} className="mt-2 flex items-center gap-1.5 font-medium text-primary">
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Tentar novamente
+                  </button>
+                </div>
+              )}
+              {!access && accessStatus === "loading" && (
+                <div role="status" className="flex items-center gap-2 px-3 py-3 text-xs text-muted-foreground">
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                  Carregando permissões...
+                </div>
+              )}
+              {visibleGroups.length === 0 && (accessStatus === "denied" || accessStatus === "ready") && (
+                <div role="status" className="rounded-lg border border-border bg-card px-3 py-2.5 text-xs text-muted-foreground">
+                  <p>Nenhum módulo liberado nesta loja.</p>
+                  <button type="button" onClick={retryAccess} className="mt-2 flex items-center gap-1.5 font-medium text-primary">
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Atualizar permissões
+                  </button>
+                </div>
+              )}
+              {visibleGroups.map((group) => {
                 return (
                   <div key={group.label} className="space-y-1">
                     <div className="px-3 pt-1 pb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-sidebar-foreground/45 whitespace-nowrap">
                       {group.label}
                     </div>
 
-                    {visibleItems.map((item) => {
+                    {group.items.map((item) => {
                       const Icon = item.icon;
                       const active = item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);
                       return (
