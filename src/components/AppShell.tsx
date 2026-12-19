@@ -98,7 +98,7 @@ const personalGroups: NavGroup[] = [
 function WorkspaceSwitch({ personal, onNavigate }: { personal: boolean; onNavigate?: () => void }) {
   const common = "flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-[11px] sm:text-xs font-semibold transition-colors";
   return (
-    <div className="flex gap-1 rounded-lg border border-sidebar-border bg-background/60 p-1" aria-label="Ambiente de trabalho">
+    <div className="zappfy-workspace-switch flex gap-1 rounded-lg border border-sidebar-border bg-background/60 p-1" aria-label="Ambiente de trabalho">
       <Link to="/" onClick={onNavigate} aria-current={!personal ? "page" : undefined} className={cn(common, !personal ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-secondary hover:text-foreground")}>
         <Building2 className="h-3.5 w-3.5 shrink-0" /> <span>Empresa</span>
       </Link>
@@ -110,7 +110,7 @@ function WorkspaceSwitch({ personal, onNavigate }: { personal: boolean; onNaviga
 }
 
 function ZappfyBrand() {
-  return <div className="flex items-center gap-2.5" aria-label="Zappfy">
+  return <div className="zappfy-brand flex items-center gap-2.5" aria-label="Zappfy">
     <img src="/logo-bubble.png" alt="" className="h-9 w-9 shrink-0 object-contain" />
     <span className="text-[25px] font-extrabold tracking-[-0.06em] text-foreground">Zapp<span className="text-primary">fy</span></span>
   </div>;
@@ -168,7 +168,7 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
         {/* Sidebar — desktop collapses to icons; on mobile acts as drawer opened by bottom "Menu" button */}
         <aside
           className={cn(
-            "fixed lg:sticky top-0 left-0 z-50 h-dvh shrink-0 border-r border-sidebar-border bg-sidebar transition-transform duration-300 ease-out",
+            "zappfy-sidebar fixed lg:sticky top-0 left-0 z-50 h-dvh shrink-0 border-r border-sidebar-border bg-sidebar transition-transform duration-300 ease-out",
             "w-[248px]",
             open ? "translate-x-0" : "-translate-x-full lg:translate-x-0",
           )}
@@ -195,7 +195,7 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
                 </div>
               )}
               {!access && accessStatus === "loading" && (
-                <div role="status" className="flex items-center gap-2 px-3 py-3 text-xs text-muted-foreground">
+                <div role="status" className="zappfy-sidebar-loading flex items-center gap-2 px-3 py-3 text-xs text-muted-foreground">
                   <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
                   Carregando permissões...
                 </div>
@@ -212,7 +212,7 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
               {visibleGroups.map((group) => {
                 return (
                   <div key={group.label} className="space-y-1">
-                    <div className="px-3 pt-1 pb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-sidebar-foreground/45 whitespace-nowrap">
+                    <div className="zappfy-sidebar-group px-3 pt-1 pb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-sidebar-foreground/45 whitespace-nowrap">
                       {group.label}
                     </div>
 
@@ -228,7 +228,7 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
                           onClick={() => setOpen(false)}
                           title={item.label}
                           className={cn(
-                            "relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-medium transition-colors",
+                            "zappfy-sidebar-link relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-medium transition-colors",
                             active
                               ? "zappfy-active-nav bg-primary/12 font-semibold"
                               : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground",
@@ -245,17 +245,17 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
             </nav>
 
             <div className="shrink-0 border-t border-sidebar-border p-3 space-y-2">
-              {!personal && access?.isOwner === true && <SubscriptionStatusCard variant="sidebar" />}
+              {!personal && access?.isOwner === true && <div className="zappfy-sidebar-plan"><SubscriptionStatusCard variant="sidebar" /></div>}
               {!personal && <StoreSwitcher />}
               {personal && <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground"><UserRound className="h-4 w-4 text-primary" /> Conta pessoal</div>}
               {access?.isOwner === false ? (
-                <div className="rounded-xl border border-primary/20 bg-gradient-to-br from-primary/10 to-transparent p-2.5">
+                <div className="zappfy-sidebar-employee rounded-xl border border-primary/20 bg-gradient-to-br from-primary/10 to-transparent p-2.5">
                   <div className="flex items-center gap-2.5">
                     <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary/15 text-primary ring-1 ring-primary/25">
                       <UsersRound className="h-[18px] w-[18px]" />
                     </div>
                     <div className="min-w-0">
-                      <div className="truncate text-xs font-bold text-sidebar-foreground">
+                      <div className="zappfy-sidebar-employee-name truncate text-xs font-bold text-sidebar-foreground">
                         {employeeName}
                       </div>
                       <div className="mt-0.5 text-[9px] font-semibold uppercase tracking-[0.1em] text-primary">
@@ -274,7 +274,7 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
                 </div>
               ) : (
                 user?.email && (
-                  <div className="text-[10px] text-muted-foreground truncate px-1">
+                  <div className="zappfy-sidebar-email text-[10px] text-muted-foreground truncate px-1">
                     {user.email}
                   </div>
                 )
@@ -282,7 +282,7 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
               <button
                 onClick={() => signOut()}
                 title="Sair"
-                className="w-full flex items-center justify-center gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
+                className="zappfy-sidebar-signout w-full flex items-center justify-center gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
               >
                 <LogOut className="h-3.5 w-3.5 shrink-0" />
                 <span className="whitespace-nowrap">Sair</span>
