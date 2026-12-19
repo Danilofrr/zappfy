@@ -1411,6 +1411,10 @@ export type Database = {
           product_price: number
           quantity: number
           reason: string | null
+          replacement_stock_finalized: boolean
+          replacement_stock_managed: boolean
+          replacement_stock_product_id: string | null
+          replacement_stock_quantity: number
           resolution_type: string
           restocked: boolean
           return_date: string
@@ -1439,6 +1443,10 @@ export type Database = {
           product_price?: number
           quantity?: number
           reason?: string | null
+          replacement_stock_finalized?: boolean
+          replacement_stock_managed?: boolean
+          replacement_stock_product_id?: string | null
+          replacement_stock_quantity?: number
           resolution_type?: string
           restocked?: boolean
           return_date?: string
@@ -1466,6 +1474,10 @@ export type Database = {
           product_price?: number
           quantity?: number
           reason?: string | null
+          replacement_stock_finalized?: boolean
+          replacement_stock_managed?: boolean
+          replacement_stock_product_id?: string | null
+          replacement_stock_quantity?: number
           resolution_type?: string
           restocked?: boolean
           return_date?: string
