@@ -269,7 +269,7 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
             <div className="shrink-0 border-t border-sidebar-border p-3 space-y-2">
               {!personal && access?.isOwner === true && <div className="zappfy-sidebar-plan"><SubscriptionStatusCard variant="sidebar" /></div>}
               {!personal && <div className="zappfy-sidebar-store"><StoreSwitcher /></div>}
-              {personal && <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground"><UserRound className="h-4 w-4 text-primary" /> Conta pessoal</div>}
+              {personal && <div className="zappfy-sidebar-personal-account flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground"><UserRound className="h-4 w-4 text-primary" /> Conta pessoal</div>}
               {access?.isOwner === false ? (
                 <div className="zappfy-sidebar-employee rounded-xl border border-primary/20 bg-gradient-to-br from-primary/10 to-transparent p-2.5">
                   <div className="flex items-center gap-2.5">

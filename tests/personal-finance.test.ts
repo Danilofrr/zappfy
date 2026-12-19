@@ -75,3 +75,9 @@ test("linked payments reduce bank balance; transfers to jars and investments don
   assert.equal(personalStatement(rows,payments,accounts,moves,"2026-12","bank").reduce((a,r)=>a+r.signed,0),-350);
 });
 test("all personal module routes are supported",()=>{for(const section of ["resumo","contas-a-pagar","gastos-fixos","gastos-variaveis","parcelamentos","cartoes","receitas","cofrinhos","bancos","baixas-parciais","extrato","investimentos","patrimonio"])assert.equal(personalSection(section),section)});
+
+import {monthlyDueDates} from "../src/lib/personal-finance.ts";
+test("fixed expenses can repeat monthly while preserving their original due day",()=>{
+  assert.deepEqual(monthlyDueDates("2027-01-31",3),["2027-01-31","2027-02-28","2027-03-31"]);
+  assert.throws(()=>monthlyDueDates("2027-02-30",3));
+});

@@ -20,7 +20,7 @@ import {
   personalMonthLabel, personalMonthRange, personalSection, shiftPersonalMonth,
   type PersonalCard, type PersonalExpenseType, type PersonalKind, type PersonalSection,
   type PersonalStatus, type PersonalTransaction, type PersonalAccount, type PersonalPayment, type PersonalMovement,
-  paidAmount, outstandingAmount, withPaidAmounts,
+  paidAmount, outstandingAmount, withPaidAmounts, monthlyDueDates,
 } from "@/lib/personal-finance";
 
 export const Route = createFileRoute("/_authenticated/pessoal")({
@@ -403,6 +403,7 @@ function TransactionDialog({ userId, row, defaultKind, defaultType, defaultCard,
   const [card, setCard] = useState(row?.card_id ?? defaultCard ?? "");
   const [saving, setSaving] = useState(false);
   const locked = !!row && paidAmount(row)>0;
+  const [repeatMonths,setRepeatMonths] = useState("1");
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -412,11 +413,13 @@ function TransactionDialog({ userId, row, defaultKind, defaultType, defaultCard,
     setSaving(true);
     try {
       const table = (supabase as any).from("personal_transactions");
-      const request = row ? table.update(payload).eq("user_id", userId).eq("id", row.id) : table.insert({...payload, user_id: userId});
-      const { error } = await request.select("id").single();
+      const {status:initialStatus,settled_date:initialSettled,...editable}=payload;
+      const months=!row&&kind==="expense"&&type==="fixed"?Number(repeatMonths):1;
+      const newRows=months>1?monthlyDueDates(due,months).map((dueDate,i)=>({...editable,user_id:userId,due_date:dueDate,status:i===0?initialStatus:"pending",settled_date:i===0?initialSettled:null})): [{...payload,user_id:userId}];
+      const { error } = row ? await table.update(editable).eq("user_id",userId).eq("id",row.id).select("id").single() : await table.insert(newRows).select("id");
       if (error) throw error;
       await refresh();
-      toast.success(row ? "Lançamento atualizado." : "Lançamento cadastrado.");
+      toast.success(row ? "Lançamento atualizado." : months>1 ? `${months} despesas mensais cadastradas.` : "Lançamento cadastrado.");
       close();
     } catch { toast.error("Não foi possível salvar o lançamento. Confira os campos e tente novamente."); }
     finally { setSaving(false); }
@@ -428,7 +431,7 @@ function TransactionDialog({ userId, row, defaultKind, defaultType, defaultCard,
       <form onSubmit={submit} className="space-y-4">
         <div className="grid grid-cols-2 gap-2">
           <Button type="button" disabled={locked} variant={kind === "expense" ? "default" : "outline"} onClick={() => { setKind("expense"); if (kind !== "expense") setCategory(""); }}><ArrowUpRight className="h-4 w-4" /> Despesa</Button>
-          <Button type="button" variant={kind === "income" ? "default" : "outline"} onClick={() => { setKind("income"); if (kind !== "income") setCategory(""); }}><ArrowDownLeft className="h-4 w-4" /> Receita</Button>
+          <Button type="button" disabled={locked || !!row?.installment_group_id} variant={kind === "income" ? "default" : "outline"} onClick={() => { setKind("income"); if (kind !== "income") setCategory(""); }}><ArrowDownLeft className="h-4 w-4" /> Receita</Button>
         </div>
         <Field label="Descrição"><Input required maxLength={180} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={kind === "expense" ? "Ex.: Aluguel, supermercado..." : "Ex.: Salário, pró-labore..."} /></Field>
         <Field label="Categoria"><Input required maxLength={60} value={category} onChange={(e) => setCategory(e.target.value)} list="personal-categories" placeholder="Escolha ou digite uma categoria" /><datalist id="personal-categories">{categories[kind].map((c) => <option key={c} value={c} />)}</datalist></Field>
@@ -440,6 +443,7 @@ function TransactionDialog({ userId, row, defaultKind, defaultType, defaultCard,
           <Field label="Tipo de despesa"><select className="input" value={type} onChange={(e) => setType(e.target.value as PersonalExpenseType)}><option value="variable">Variável</option><option value="fixed">Fixa (ex.: aluguel)</option></select></Field>
           <Field label="Cartão (opcional)"><select className="input" value={card} onChange={(e) => setCard(e.target.value)}><option value="">Sem cartão</option>{cards.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
         </div>}
+        {!row && kind==="expense" && type==="fixed" && <Field label="Repetir mensalmente"><select className="input" value={repeatMonths} onChange={e=>setRepeatMonths(e.target.value)}><option value="1">Não repetir</option><option value="3">3 meses</option><option value="6">6 meses</option><option value="12">12 meses</option></select><span className="text-xs font-normal text-muted-foreground">Cria despesas separadas nos meses seguintes, com o mesmo valor.</span></Field>}
         {locked && <p className="text-xs text-muted-foreground">Para alterar o valor ou tipo, estorne as baixas antes de editar.</p>}
         {!row && <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Situação"><select className="input" value={status} onChange={(e) => setStatus(e.target.value as PersonalStatus)}><option value="pending">Pendente</option><option value="settled">{kind === "expense" ? "Pago" : "Recebido"}</option></select></Field>

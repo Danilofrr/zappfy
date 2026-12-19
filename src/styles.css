@@ -433,7 +433,8 @@ img[alt="Comprovante"] + button:hover {
   border-radius: 0.5rem;
 }
 :root.light .zappfy-sidebar .zappfy-sidebar-plan > div,
-:root.light .zappfy-sidebar .zappfy-sidebar-store > button {
+:root.light .zappfy-sidebar .zappfy-sidebar-store > button,
+:root.light .zappfy-sidebar .zappfy-sidebar-personal-account {
   background: rgb(0 45 20 / 0.12);
   border-color: rgb(255 255 255 / 0.33);
   color: #ffffff;
@@ -470,3 +471,6 @@ img[alt="Comprovante"] + button:hover {
   color: #ffffff;
   background-color: rgb(255 255 255 / 0.16);
 }
+
+:root.light .zappfy-sidebar .zappfy-sidebar-personal-account .text-primary { color: #fff; }
+:root.light .zappfy-sidebar .zappfy-sidebar-store > button > div:first-child { background: rgb(255 255 255 / 0.13); --tw-ring-color: rgb(255 255 255 / 0.3); }

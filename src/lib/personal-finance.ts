@@ -125,20 +125,24 @@ export function withPaidAmounts(rows: PersonalTransaction[], payments: PersonalP
   return rows.map(row => ({...row, paid_amount: (totals.get(row.id) ?? 0) / 100}));
 }
 
+export function monthlyDueDates(firstDate: string, count: number) {
+  if (!Number.isInteger(count)||count<1||count>120||!/^\d{4}-\d{2}-\d{2}$/.test(firstDate)) throw new Error("Data ou número de meses inválido.");
+  const [year,month,day] = firstDate.split("-").map(Number);
+  const initial = new Date(year,month-1,day);
+  if (localDate(initial)!==firstDate) throw new Error("Data inválida.");
+  return Array.from({length:count},(_,i)=>{
+    const first=new Date(year,month-1+i,1);
+    const lastDay=new Date(first.getFullYear(),first.getMonth()+1,0).getDate();
+    first.setDate(Math.min(day,lastDay));
+    return localDate(first);
+  });
+}
+
 export function splitInstallments(total: number, count: number, firstDate: string) {
   const totalCents = cents(total);
-  if (!Number.isInteger(count) || count < 2 || count > 120 || !Number.isFinite(total) || totalCents < count || !/^\d{4}-\d{2}-\d{2}$/.test(firstDate)) throw new Error("Informe um total e número de parcelas válidos.");
-  const [year,month,day] = firstDate.split("-").map(Number);
-  const initial = new Date(year, month-1, day);
-  if (localDate(initial) !== firstDate) throw new Error("Data inválida.");
-  const base = Math.floor(totalCents / count);
-  const remainder = totalCents % count;
-  return Array.from({length:count}, (_,i) => {
-    const first = new Date(year,month-1+i,1);
-    const lastDay = new Date(first.getFullYear(),first.getMonth()+1,0).getDate();
-    first.setDate(Math.min(day,lastDay));
-    return {number:i+1, amount:(base+(i<remainder?1:0))/100, due_date:localDate(first)};
-  });
+  if (!Number.isInteger(count) || count < 2 || count > 120 || !Number.isFinite(total) || totalCents < count) throw new Error("Informe um total e número de parcelas válidos.");
+  const base=Math.floor(totalCents/count), remainder=totalCents%count;
+  return monthlyDueDates(firstDate,count).map((date,i)=>({number:i+1,amount:(base+(i<remainder?1:0))/100,due_date:date}));
 }
 
 export function accountBalances(accounts: PersonalAccount[], rows: PersonalTransaction[], payments: PersonalPayment[], movements: PersonalMovement[]) {
