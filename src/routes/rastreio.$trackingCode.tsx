@@ -261,6 +261,9 @@ function RastreioPage() {
     chegando: s.msg_chegando,
     entregue: s.msg_entregue,
     cancelado: s.msg_cancelado,
+    nao_entregue: STATUS_INFO.nao_entregue.message,
+    retornando: STATUS_INFO.retornando.message,
+    devolvido: STATUS_INFO.devolvido.message,
   };
   const message = messages[displayStatus];
   const cardBg = s.card_color || s.secondary_color;
