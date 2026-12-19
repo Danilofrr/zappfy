@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import { getShippingIcon } from "@/lib/shipping-icons";
 import { PaymentBadge } from "@/lib/payment-icons";
 import { brl } from "@/lib/format";
 import { whatsappLink } from "@/lib/tracking";
+import { hasAvailableStock, validateCartStock } from "@/lib/product-availability";
 import type { Product, Settings, PaymentMethod, ShippingOption, Order } from "@/lib/store";
 import cardsImageAsset from "@/assets/cards-payment-methods.png.asset.json";
 
@@ -24,13 +25,16 @@ export type CheckoutViewProps = {
 };
 
 export function CheckoutView({ products, settings, onSubmit, showBackToPanel = false }: CheckoutViewProps) {
-  const [cart, setCart] = useState<{ productId: string; qty: number }[]>(
-    products[0] ? [{ productId: products[0].id, qty: 1 }] : []
+  const availableProducts = useMemo(() => products.filter(hasAvailableStock), [products]);
+  const [cart, setCart] = useState<{ productId: string; qty: number }[]>(() =>
+    availableProducts[0] ? [{ productId: availableProducts[0].id, qty: 1 }] : []
   );
   const [form, setForm] = useState({
     customer: "", phone: "", cpf: "", email: "", cep: "", address: "", reference: "", district: "", city: "", payment: "pix" as PaymentMethod, notes: "",
   });
   const [done, setDone] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submittedProducts, setSubmittedProducts] = useState<Product[] | null>(null);
   const [cepLoading, setCepLoading] = useState(false);
   const [addressReady, setAddressReady] = useState(false);
   const [shippingId, setShippingId] = useState<string>("");
@@ -38,8 +42,10 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
   const [cardBrand, setCardBrand] = useState<string>("VISA");
   const [cardInstallments, setCardInstallments] = useState<number>(1);
 
+  // Keep the completed order summary stable even when the checkout stock changes.
+  const cartProducts = (submitting || done) && submittedProducts ? submittedProducts : availableProducts;
   const cartLines = cart.map((c) => {
-    const p = products.find((pp) => pp.id === c.productId);
+    const p = cartProducts.find((pp) => pp.id === c.productId);
     return { productId: c.productId, qty: c.qty, product: p, subtotal: (p?.price ?? 0) * c.qty };
   });
   const productsSubtotal = cartLines.reduce((s, l) => s + l.subtotal, 0);
@@ -55,8 +61,20 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
   const total = baseTotal + cardFeeCharged;
   const installmentValue = form.payment === "cartao" && cardInstallments > 0 ? total / cardInstallments : total;
 
+  useEffect(() => {
+    if (done || submitting) return;
+    const validIds = new Set(availableProducts.map((p) => p.id));
+    if (!cart.some((line) => !validIds.has(line.productId))) return;
+    setCart((current) => current.filter((line) => validIds.has(line.productId)));
+    setStep(1);
+    toast.warning("Um produto ficou indisponível e foi removido do pedido. Revise sua seleção.");
+  }, [availableProducts, cart, done, submitting]);
+
+  const selectedProductIds = new Set(cart.map((line) => line.productId));
+  const remainingProducts = availableProducts.filter((p) => !selectedProductIds.has(p.id));
+
   function addCartLine() {
-    const firstAvail = products.find((p) => p.stock > 0 && !cart.some((c) => c.productId === p.id)) || products[0];
+    const firstAvail = remainingProducts[0];
     if (!firstAvail) return;
     setCart((prev) => [...prev, { productId: firstAvail.id, qty: 1 }]);
   }
@@ -119,8 +137,6 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
   };
   const themeClass = isLight ? "light" : "dark";
 
-  const [submitting, setSubmitting] = useState(false);
-
   async function submit() {
     // Validações campo-a-campo (mensagens específicas)
     if (!form.customer?.trim()) { toast.error("Nome do cliente não preenchido"); return; }
@@ -129,11 +145,8 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
       return;
     }
     if (cartLines.length === 0) { toast.error("Adicione ao menos um produto"); return; }
-    for (const l of cartLines) {
-      if (!l.product) { toast.error("Produto inválido — selecione um produto"); return; }
-      if (!Number.isFinite(l.qty) || l.qty < 1) { toast.error(`Quantidade inválida para ${l.product.name}`); return; }
-      if (l.product.stock < l.qty) { toast.error(`Estoque insuficiente para ${l.product.name}`); return; }
-    }
+    const stockError = validateCartStock(cart, availableProducts);
+    if (stockError) { toast.error(stockError); setStep(1); return; }
     if (!form.payment) { toast.error("Forma de pagamento não selecionada"); return; }
     if (!form.address?.trim()) { toast.error("Endereço não preenchido"); return; }
     if (!shipping) { toast.error("Selecione uma forma de entrega"); return; }
@@ -182,10 +195,20 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
 
     // não logar PII do cliente (nome, telefone, endereço) no console
 
+    setSubmittedProducts(availableProducts);
     setSubmitting(true);
     try {
       await onSubmit?.(payload);
     } catch (e: any) {
+      const message = e instanceof Error ? e.message : String(e ?? "");
+      if (/estoque|produto inv[aá]lido|produto indispon[ií]vel/i.test(message)) {
+        toast.error(message);
+        setStep(1);
+        setSubmittedProducts(null);
+        setSubmitting(false);
+        window.dispatchEvent(new Event("zappfy:checkout-refresh-stock"));
+        return;
+      }
       console.error("[checkout] erro ao registrar pedido (seguindo para WhatsApp):", e);
       toast.warning(
         "Não foi possível registrar o pedido no sistema, mas você pode finalizar enviando pelo WhatsApp.",
@@ -290,7 +313,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
     );
   }
 
-  const noProducts = products.length === 0;
+  const noProducts = availableProducts.length === 0 && !submitting;
   const payments = (settings.checkoutFooterPayments || "").split(",").map((p) => p.trim()).filter(Boolean);
 
   return (
@@ -339,7 +362,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
           <div className="p-10 text-center" style={cardStyle}>
             <PackageX className="mx-auto h-10 w-10 opacity-50" />
             <h2 className="mt-4 font-bold">Nenhum produto disponível</h2>
-            <p className="mt-1 text-sm opacity-70">Volte mais tarde — a loja ainda não cadastrou produtos.</p>
+            <p className="mt-1 text-sm opacity-70">Volte mais tarde — não há produtos em estoque no momento.</p>
           </div>
         ) : (
         <div className="grid lg:grid-cols-[1fr_320px] gap-6">
@@ -352,7 +375,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
                   size="sm"
                   variant="outline"
                   onClick={addCartLine}
-                  disabled={products.length === 0}
+                  disabled={submitting || remainingProducts.length === 0}
                   style={{ borderColor: `${neonColor}55`, color: textColor, backgroundColor: 'transparent' }}
                   className="hover:opacity-80"
                 >
@@ -373,7 +396,8 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
                         {cartLines.length > 1 && (
                           <button
                             type="button"
-                            onClick={() => removeCartLine(idx)}
+                            disabled={submitting}
+                             onClick={() => removeCartLine(idx)}
                             className="opacity-60 hover:opacity-100"
                             aria-label="Remover produto"
                           >
@@ -384,15 +408,14 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
                       <div className="grid grid-cols-2 gap-3">
                         <Field label="Produto">
                           <Select
-                            value={line.productId}
+                            value={line.product?.id ?? ""}
+                            disabled={submitting}
                             onValueChange={(v) => updateCartLine(idx, { productId: v, qty: 1 })}
                           >
                             <SelectTrigger><SelectValue/></SelectTrigger>
                             <SelectContent>
-                              {products.map((p) => (
-                                <SelectItem key={p.id} value={p.id} disabled={p.stock <= 0}>
-                                  {p.name}{p.stock <= 0 ? " (indisponível)" : ""}
-                                </SelectItem>
+                              {availableProducts.filter((p) => p.id === line.productId || !selectedProductIds.has(p.id)).map((p) => (
+                                <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
                               ))}
                             </SelectContent>
                           </Select>
@@ -402,6 +425,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
                             type="number"
                             min={1}
                             max={maxStock}
+                            disabled={submitting}
                             value={line.qty}
                             onChange={(e) => updateCartLine(idx, { qty: Math.max(1, Math.min(maxStock, Number(e.target.value) || 1)) })}
                           />
@@ -440,7 +464,9 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
                 <div className="flex justify-end pt-2">
                   <Button
                     onClick={() => {
-                      if (cartLines.length === 0 || cartLines.some((l) => !l.product)) return toast.error("Selecione um produto");
+                      if (cart.length === 0) return toast.error("Selecione um produto");
+                       const stockError = validateCartStock(cart, availableProducts);
+                       if (stockError) return toast.error(stockError);
                       if (!form.customer || !form.phone) return toast.error("Preencha nome e telefone");
                       setStep(2);
                     }}

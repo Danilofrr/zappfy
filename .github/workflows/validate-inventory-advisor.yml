@@ -10,6 +10,11 @@ on:
       - "src/components/ComprasSection.tsx"
       - "src/routes/_authenticated/produtos.tsx"
       - "src/routes/_authenticated/index.tsx"
+      - "src/lib/product-availability.ts"
+      - "src/components/CheckoutView.tsx"
+      - "src/routes/checkout.tsx"
+      - "src/routes/loja.$slug.tsx"
+      - "tests/product-availability.test.ts"
       - "tests/inventory-forecast.test.ts"
       - ".github/workflows/validate-inventory-advisor.yml"
   workflow_dispatch:
@@ -28,6 +33,8 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Verify planning math
         run: bun test tests/inventory-forecast.test.ts
+      - name: Verify stock availability
+        run: bun test tests/product-availability.test.ts
       - name: Verify app build
         run: bun run build
       - name: Check changes for TypeScript errors
@@ -37,7 +44,7 @@ jobs:
           # Legacy routes and delivery components already contain unrelated TS errors.
           # Report those separately without suppressing any errors in changed feature files.
           bunx tsc --noEmit > /tmp/inventory-tsc.txt 2>&1 || true
-          if grep -E '^src/(components/(InventoryAdvisor|InventoryStockAlert|ComprasSection)|hooks/use-inventory-advisor|lib/inventory-forecast|routes/_authenticated/(produtos|index))\.(ts|tsx)\(' /tmp/inventory-tsc.txt; then
+          if grep -E '^src/(components/(InventoryAdvisor|InventoryStockAlert|ComprasSection|CheckoutView)|hooks/use-inventory-advisor|lib/(inventory-forecast|product-availability)|routes/_authenticated/(produtos|index)|routes/(checkout|loja\.\$slug))\.(ts|tsx)\(' /tmp/inventory-tsc.txt; then
             echo "TypeScript error in inventory assistant feature" >&2
             exit 1
           fi

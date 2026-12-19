@@ -110,45 +110,67 @@ function Checkout() {
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      setLoading(true);
-      setError(null);
-      setSettings(null);
-      setProducts([]);
+    let inFlight = false;
+    let ready = false;
+    const requestedSlug = loja?.trim().toLowerCase();
+    setLoading(true);
+    setError(null);
+    setSettings(null);
+    setProducts([]);
 
-      const requestedSlug = loja?.trim().toLowerCase();
-      if (!requestedSlug) {
-        setError("Link da loja não informado. Copie o endereço em Personalizar Checkout no painel.");
-        setLoading(false);
-        return;
-      }
-
-      const { data: payload, error: loadError } = await (supabase as any).rpc("get_public_checkout_payload", {
-        _slug: requestedSlug,
-      });
-
-      if (cancelled) return;
-
-      if (loadError) {
-        setError("Não foi possível carregar a loja.");
-        setLoading(false);
-        return;
-      }
-
-      const settingsRow = payload?.settings ?? null;
-      const productRows = Array.isArray(payload?.products) ? payload.products : [];
-
-      if (!settingsRow) {
-        setError("Nenhuma loja pública configurada ainda.");
-        setLoading(false);
-        return;
-      }
-
-      setSettings(toSettings(settingsRow));
-      setProducts(productRows.map(toProduct));
+    if (!requestedSlug) {
+      setError("Link da loja não informado. Copie o endereço em Personalizar Checkout no painel.");
       setLoading(false);
-    })();
-    return () => { cancelled = true; };
+      return;
+    }
+
+    async function load(initial = false) {
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        const { data: payload, error: loadError } = await (supabase as any).rpc(
+          "get_public_checkout_payload",
+          { _slug: requestedSlug },
+        );
+        if (cancelled) return;
+        if (loadError) throw loadError;
+        const settingsRow = payload?.settings ?? null;
+        if (!settingsRow) {
+          if (initial) setError("Nenhuma loja pública configurada ainda.");
+          else setProducts([]);
+          return;
+        }
+
+        const productRows = Array.isArray(payload?.products) ? payload.products : [];
+        setProducts(productRows.map(toProduct));
+        if (initial) {
+          setSettings(toSettings(settingsRow));
+          ready = true;
+        }
+      } catch (error) {
+        console.error("[checkout] erro ao atualizar disponibilidade", error);
+        if (!cancelled && initial) setError("Não foi possível carregar a loja.");
+      } finally {
+        inFlight = false;
+        if (!cancelled && initial) setLoading(false);
+      }
+    }
+
+    const refresh = () => {
+      if (ready && document.visibilityState === "visible") void load();
+    };
+    void load(true);
+    const interval = window.setInterval(refresh, 30_000);
+    window.addEventListener("focus", refresh);
+    window.addEventListener("zappfy:checkout-refresh-stock", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("zappfy:checkout-refresh-stock", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, [loja]);
 
   if (loading) {
@@ -173,6 +195,7 @@ function Checkout() {
 
   return (
     <CheckoutView
+      key={loja}
       products={products}
       settings={settings}
       onSubmit={async (order) => {

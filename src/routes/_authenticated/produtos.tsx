@@ -22,6 +22,7 @@ import { ProductHistoryDialog } from "@/components/ProductHistoryDialog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { toast } from "sonner";
+import { hasAvailableStock } from "@/lib/product-availability";
 
 export const Route = createFileRoute("/_authenticated/produtos")({
   head: () => ({ meta: [{ title: "Estoque — ZappFy" }] }),
@@ -49,6 +50,7 @@ function EstoquePage() {
   const PAGE_SIZE = 40;
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [cat, setCat] = useState<string>("todas");
+  const [stockTab, setStockTab] = useState<"available" | "soldOut">("available");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkAction, setBulkAction] = useState<"stock_add" | "stock_remove" | "price" | "cost">("stock_add");
@@ -59,9 +61,16 @@ function EstoquePage() {
     return Array.from(set);
   }, [state.products]);
 
+  const availableCount = useMemo(() => state.products.filter(hasAvailableStock).length, [state.products]);
+  const soldOutCount = state.products.length - availableCount;
+  const stockProducts = useMemo(
+    () => state.products.filter((product) => hasAvailableStock(product) === (stockTab === "available")),
+    [state.products, stockTab],
+  );
+
   const filtered = useMemo(() => {
     const q = debouncedQuery.trim().toLowerCase();
-    return state.products.filter((p) => {
+    return stockProducts.filter((p) => {
       if (cat !== "todas" && p.category !== cat) return false;
       if (!q) return true;
       return (
@@ -70,13 +79,13 @@ function EstoquePage() {
         skuOf(p.id).toLowerCase().includes(q)
       );
     });
-  }, [state.products, debouncedQuery, cat]);
+  }, [stockProducts, debouncedQuery, cat]);
 
-  useEffect(() => { setVisibleCount(PAGE_SIZE); }, [debouncedQuery, cat]);
+  useEffect(() => { setVisibleCount(PAGE_SIZE); }, [debouncedQuery, cat, stockTab]);
   useEffect(() => {
-    const valid = new Set(state.products.map((product) => product.id));
+    const valid = new Set(stockProducts.map((product) => product.id));
     setSelectedIds((current) => new Set([...current].filter((id) => valid.has(id))));
-  }, [state.products]);
+  }, [stockProducts]);
   const visibleProducts = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount]);
   const hasMoreProducts = filtered.length > visibleProducts.length;
   const loadMoreButton = hasMoreProducts ? (
@@ -90,8 +99,8 @@ function EstoquePage() {
   ) : null;
 
   const selectedProducts = useMemo(
-    () => state.products.filter((product) => selectedIds.has(product.id)),
-    [state.products, selectedIds],
+    () => stockProducts.filter((product) => selectedIds.has(product.id)),
+    [stockProducts, selectedIds],
   );
   const allVisibleSelected =
     visibleProducts.length > 0 && visibleProducts.every((product) => selectedIds.has(product.id));
@@ -156,6 +165,34 @@ function EstoquePage() {
     () => state.products.reduce((s, p) => s + p.cost * p.stock, 0),
     [state.products]
   );
+
+  const stockTabs = (
+    <div className="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label="Disponibilidade do estoque">
+      {([
+        { id: "available", label: "Disponíveis", count: availableCount, Icon: Package },
+        { id: "soldOut", label: "Esgotados", count: soldOutCount, Icon: AlertTriangle },
+      ] as const).map(({ id, label, count, Icon }) => (
+        <Button
+          key={id}
+          type="button"
+          variant={stockTab === id ? "default" : "outline"}
+          aria-pressed={stockTab === id}
+          onClick={() => {
+            if (stockTab === id) return;
+            setStockTab(id);
+            setSelectedIds(new Set());
+            setBulkOpen(false);
+            setVisibleCount(PAGE_SIZE);
+          }}
+          className="gap-2"
+        >
+          <Icon className="h-4 w-4" /> {label} <span className="rounded-full bg-background/20 px-2 py-0.5 text-xs">{count}</span>
+        </Button>
+      ))}
+    </div>
+  );
+  const stockTitle = stockTab === "available" ? "Produtos disponíveis" : "Produtos esgotados";
+  const emptyStockMessage = stockTab === "available" ? "Nenhum produto disponível encontrado." : "Nenhum produto esgotado encontrado.";
 
   // Funcionários com acesso ao estoque visualizam somente a disponibilidade.
   // O proprietário mantém a tela completa, incluindo valores e ferramentas de gestão.
@@ -246,9 +283,10 @@ function EstoquePage() {
           })}
         </div>
 
+        {stockTabs}
         <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-elegant">
           <div className="border-b border-border px-5 py-4">
-            <h3 className="font-semibold">Disponibilidade por produto</h3>
+            <h3 className="font-semibold">{stockTitle}</h3>
             <p className="mt-1 text-xs text-muted-foreground">Consulta de quantidades em estoque.</p>
           </div>
 
@@ -263,7 +301,7 @@ function EstoquePage() {
               </thead>
               <tbody>
                 {filtered.length === 0 && (
-                  <tr><td colSpan={3} className="px-4 py-10 text-center text-muted-foreground">Nenhum produto encontrado.</td></tr>
+                  <tr><td colSpan={3} className="px-4 py-10 text-center text-muted-foreground">{emptyStockMessage}</td></tr>
                 )}
                 {visibleProducts.map((product) => (
                   <tr key={product.id} className="border-t border-border hover:bg-secondary/30">
@@ -291,7 +329,7 @@ function EstoquePage() {
 
           <div className="divide-y divide-border md:hidden">
             {filtered.length === 0 && (
-              <p className="px-4 py-10 text-center text-sm text-muted-foreground">Nenhum produto encontrado.</p>
+              <p className="px-4 py-10 text-center text-sm text-muted-foreground">{emptyStockMessage}</p>
             )}
             {visibleProducts.map((product) => (
               <div key={product.id} className="flex items-center justify-between gap-3 p-4">
@@ -496,7 +534,8 @@ function EstoquePage() {
         </div>
       )}
 
-      {tab === "produtos" && selectedIds.size > 0 && (
+      {tab === "produtos" && stockTabs}
+      {tab === "produtos" && selectedProducts.length > 0 && (
         <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-primary/35 bg-primary/[0.07] p-3 shadow-[0_0_24px_hsl(var(--primary)/0.08)] lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-3">
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary">
@@ -504,7 +543,7 @@ function EstoquePage() {
             </span>
             <div>
               <div className="font-bold">
-                {selectedIds.size} produto{selectedIds.size === 1 ? "" : "s"} selecionado{selectedIds.size === 1 ? "" : "s"}
+                {selectedProducts.length} produto{selectedProducts.length === 1 ? "" : "s"} selecionado{selectedProducts.length === 1 ? "" : "s"}
               </div>
               <div className="text-xs text-muted-foreground">
                 Aplique a mesma alteração nas variantes selecionadas.
@@ -553,7 +592,7 @@ function EstoquePage() {
       ) : view === "tabela" ? (
         <div className="rounded-2xl border border-border bg-card shadow-elegant overflow-hidden">
           <div className="px-5 py-4 border-b border-border">
-            <h3 className="font-semibold">Produtos em Estoque</h3>
+            <h3 className="font-semibold">{stockTitle}</h3>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -581,7 +620,7 @@ function EstoquePage() {
               </thead>
               <tbody>
                 {filtered.length === 0 && (
-                  <tr><td colSpan={12} className="px-4 py-10 text-center text-muted-foreground">Nenhum produto encontrado.</td></tr>
+                  <tr><td colSpan={12} className="px-4 py-10 text-center text-muted-foreground">{emptyStockMessage}</td></tr>
                 )}
                 {visibleProducts.map((p) => {
                   const margin = p.price ? ((p.price - p.cost) / p.price) * 100 : 0;
@@ -649,7 +688,7 @@ function EstoquePage() {
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {filtered.length === 0 && (
-            <div className="col-span-full text-center text-muted-foreground py-10">Nenhum produto encontrado.</div>
+            <div className="col-span-full text-center text-muted-foreground py-10">{emptyStockMessage}</div>
           )}
           {visibleProducts.map((p) => {
             const margin = p.price ? ((p.price - p.cost) / p.price) * 100 : 0;
@@ -708,7 +747,7 @@ function EstoquePage() {
 
                 <div className="mt-4 flex items-center justify-between text-xs">
                   <span className="text-muted-foreground">Estoque: <span className="text-foreground font-medium">{p.stock}</span> / mín {p.minStock}</span>
-                  {low && <span className="inline-flex items-center gap-1 text-orange-400"><AlertTriangle className="h-3.5 w-3.5" />Baixo</span>}
+                  {!hasAvailableStock(p) ? <span className="inline-flex items-center gap-1 text-destructive"><AlertTriangle className="h-3.5 w-3.5" />Esgotado</span> : low && <span className="inline-flex items-center gap-1 text-orange-400"><AlertTriangle className="h-3.5 w-3.5" />Baixo</span>}
                 </div>
               </div>
             );
