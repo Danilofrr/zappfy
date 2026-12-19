@@ -25,6 +25,7 @@ export type Database = {
           user_agent: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email?: string | null
@@ -56,6 +57,7 @@ export type Database = {
           used_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           expires_at: string
@@ -78,17 +80,18 @@ export type Database = {
         Row: {
           key: string
           updated_at: string
-          value: Json
+          value: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
           key: string
           updated_at?: string
-          value?: Json
+          value?: NonNullable<Json>
         }
         Update: {
           key?: string
           updated_at?: string
-          value?: Json
+          value?: NonNullable<Json>
         }
         Relationships: []
       }
@@ -103,6 +106,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           date?: string
@@ -138,6 +142,7 @@ export type Database = {
           uses: number
           valid_until: string | null
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
@@ -164,6 +169,170 @@ export type Database = {
         }
         Relationships: []
       }
+      courier_inventory: {
+        Row: {
+          courier_id: string
+          created_at: string
+          id: string
+          notes: string | null
+          product_id: string
+          quantity: number
+          store_id: string
+          updated_at: string
+          updated_by: string | null
+          variant_label: string
+        }
+        ComputedFields: never
+        Insert: {
+          courier_id: string
+          created_at?: string
+          id?: string
+          notes?: string | null
+          product_id: string
+          quantity?: number
+          store_id: string
+          updated_at?: string
+          updated_by?: string | null
+          variant_label?: string
+        }
+        Update: {
+          courier_id?: string
+          created_at?: string
+          id?: string
+          notes?: string | null
+          product_id?: string
+          quantity?: number
+          store_id?: string
+          updated_at?: string
+          updated_by?: string | null
+          variant_label?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "courier_inventory_courier_id_fkey"
+            columns: ["courier_id"]
+            isOneToOne: false
+            referencedRelation: "couriers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "courier_inventory_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "courier_inventory_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products_public"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "courier_inventory_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      courier_inventory_movements: {
+        Row: {
+          courier_id: string
+          created_at: string
+          created_by: string | null
+          delivery_tracking_id: string | null
+          id: string
+          movement_type: string
+          new_quantity: number
+          notes: string | null
+          old_quantity: number
+          order_id: string | null
+          product_id: string | null
+          quantity_delta: number
+          store_id: string
+          variant_label: string
+        }
+        ComputedFields: never
+        Insert: {
+          courier_id: string
+          created_at?: string
+          created_by?: string | null
+          delivery_tracking_id?: string | null
+          id?: string
+          movement_type: string
+          new_quantity?: number
+          notes?: string | null
+          old_quantity?: number
+          order_id?: string | null
+          product_id?: string | null
+          quantity_delta?: number
+          store_id: string
+          variant_label?: string
+        }
+        Update: {
+          courier_id?: string
+          created_at?: string
+          created_by?: string | null
+          delivery_tracking_id?: string | null
+          id?: string
+          movement_type?: string
+          new_quantity?: number
+          notes?: string | null
+          old_quantity?: number
+          order_id?: string | null
+          product_id?: string | null
+          quantity_delta?: number
+          store_id?: string
+          variant_label?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "courier_inventory_movements_courier_id_fkey"
+            columns: ["courier_id"]
+            isOneToOne: false
+            referencedRelation: "couriers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "courier_inventory_movements_delivery_tracking_id_fkey"
+            columns: ["delivery_tracking_id"]
+            isOneToOne: false
+            referencedRelation: "delivery_tracking"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "courier_inventory_movements_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "courier_inventory_movements_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "courier_inventory_movements_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products_public"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "courier_inventory_movements_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       courier_sessions: {
         Row: {
           courier_id: string
@@ -171,6 +340,7 @@ export type Database = {
           expires_at: string
           token: string
         }
+        ComputedFields: never
         Insert: {
           courier_id: string
           created_at?: string
@@ -198,8 +368,10 @@ export type Database = {
           active: boolean
           created_at: string
           id: string
+          is_online: boolean
           last_login_at: string | null
           name: string
+          online_updated_at: string | null
           password_hash: string
           phone: string
           plate: string | null
@@ -207,12 +379,15 @@ export type Database = {
           updated_at: string
           vehicle_type: string | null
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
           id?: string
+          is_online?: boolean
           last_login_at?: string | null
           name: string
+          online_updated_at?: string | null
           password_hash: string
           phone: string
           plate?: string | null
@@ -224,8 +399,10 @@ export type Database = {
           active?: boolean
           created_at?: string
           id?: string
+          is_online?: boolean
           last_login_at?: string | null
           name?: string
+          online_updated_at?: string | null
           password_hash?: string
           phone?: string
           plate?: string | null
@@ -243,12 +420,13 @@ export type Database = {
           delivery_tracking_id: string
           event_type: string
           id: string
-          metadata: Json
+          metadata: NonNullable<Json>
           new_status: string | null
           old_status: string | null
           order_id: string
           store_id: string
         }
+        ComputedFields: never
         Insert: {
           courier_id?: string | null
           created_at?: string
@@ -256,7 +434,7 @@ export type Database = {
           delivery_tracking_id: string
           event_type: string
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           new_status?: string | null
           old_status?: string | null
           order_id: string
@@ -269,7 +447,7 @@ export type Database = {
           delivery_tracking_id?: string
           event_type?: string
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           new_status?: string | null
           old_status?: string | null
           order_id?: string
@@ -334,10 +512,17 @@ export type Database = {
           latitude: number | null
           longitude: number | null
           notes: string | null
+          operation_type: string
           order_id: string
           proof_url: string | null
+          received_payment_total: number
+          received_payment_updated_at: string | null
+          received_payments: NonNullable<Json>
           recipient_name: string | null
+          return_id: string | null
           returned_at: string | null
+          scheduled_for: string
+          signature_url: string | null
           speed: number | null
           started_at: string | null
           status: string
@@ -345,6 +530,7 @@ export type Database = {
           tracking_code: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           accepted_at?: string | null
           accuracy?: number | null
@@ -372,10 +558,17 @@ export type Database = {
           latitude?: number | null
           longitude?: number | null
           notes?: string | null
+          operation_type?: string
           order_id: string
           proof_url?: string | null
+          received_payment_total?: number
+          received_payment_updated_at?: string | null
+          received_payments?: NonNullable<Json>
           recipient_name?: string | null
+          return_id?: string | null
           returned_at?: string | null
+          scheduled_for?: string
+          signature_url?: string | null
           speed?: number | null
           started_at?: string | null
           status?: string
@@ -410,10 +603,17 @@ export type Database = {
           latitude?: number | null
           longitude?: number | null
           notes?: string | null
+          operation_type?: string
           order_id?: string
           proof_url?: string | null
+          received_payment_total?: number
+          received_payment_updated_at?: string | null
+          received_payments?: NonNullable<Json>
           recipient_name?: string | null
+          return_id?: string | null
           returned_at?: string | null
+          scheduled_for?: string
+          signature_url?: string | null
           speed?: number | null
           started_at?: string | null
           status?: string
@@ -427,6 +627,13 @@ export type Database = {
             columns: ["order_id"]
             isOneToOne: false
             referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "delivery_tracking_return_id_fkey"
+            columns: ["return_id"]
+            isOneToOne: false
+            referencedRelation: "returns"
             referencedColumns: ["id"]
           },
         ]
@@ -488,7 +695,7 @@ export type Database = {
           show_products: boolean
           show_store_logo: boolean
           status_color: string
-          status_styles: Json
+          status_styles: NonNullable<Json>
           store_id: string
           support_whatsapp: string | null
           text_color: string | null
@@ -502,6 +709,7 @@ export type Database = {
           vehicle_type: string
           welcome_message: string | null
         }
+        ComputedFields: never
         Insert: {
           background_color?: string | null
           border_intensity?: number
@@ -558,7 +766,7 @@ export type Database = {
           show_products?: boolean
           show_store_logo?: boolean
           status_color?: string
-          status_styles?: Json
+          status_styles?: NonNullable<Json>
           store_id: string
           support_whatsapp?: string | null
           text_color?: string | null
@@ -628,7 +836,7 @@ export type Database = {
           show_products?: boolean
           show_store_logo?: boolean
           status_color?: string
-          status_styles?: Json
+          status_styles?: NonNullable<Json>
           store_id?: string
           support_whatsapp?: string | null
           text_color?: string | null
@@ -657,6 +865,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount?: number
           category?: string
@@ -691,6 +900,42 @@ export type Database = {
           },
         ]
       }
+      inventory_planning_settings: {
+        Row: {
+          lead_days: number
+          owner_id: string
+          review_days: number
+          safety_days: number
+          store_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          lead_days?: number
+          owner_id: string
+          review_days?: number
+          safety_days?: number
+          store_id: string
+          updated_at?: string
+        }
+        Update: {
+          lead_days?: number
+          owner_id?: string
+          review_days?: number
+          safety_days?: number
+          store_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "inventory_planning_settings_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: true
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       kiwify_webhook_logs: {
         Row: {
           created_at: string
@@ -704,6 +949,7 @@ export type Database = {
           status: string
           subscription_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           customer_email?: string | null
@@ -741,6 +987,7 @@ export type Database = {
           user_agent: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           auth: string
           created_at?: string
@@ -775,6 +1022,7 @@ export type Database = {
           store_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           file_name: string
@@ -816,16 +1064,25 @@ export type Database = {
           date: string
           district: string
           id: string
-          items: Json
+          items: NonNullable<Json>
           notes: string | null
           payment: string
           phone: string
+          shipping_added_at: string | null
+          shipping_carrier: string | null
+          shipping_due_date: string | null
+          shipping_label_at: string | null
+          shipping_posted_at: string | null
+          shipping_queue: boolean
+          shipping_status: string | null
+          shipping_tracking_code: string | null
           status: string
           store_id: string
           total: number
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           address?: string
           city?: string
@@ -834,10 +1091,18 @@ export type Database = {
           date?: string
           district?: string
           id?: string
-          items?: Json
+          items?: NonNullable<Json>
           notes?: string | null
           payment?: string
           phone?: string
+          shipping_added_at?: string | null
+          shipping_carrier?: string | null
+          shipping_due_date?: string | null
+          shipping_label_at?: string | null
+          shipping_posted_at?: string | null
+          shipping_queue?: boolean
+          shipping_status?: string | null
+          shipping_tracking_code?: string | null
           status?: string
           store_id: string
           total?: number
@@ -852,10 +1117,18 @@ export type Database = {
           date?: string
           district?: string
           id?: string
-          items?: Json
+          items?: NonNullable<Json>
           notes?: string | null
           payment?: string
           phone?: string
+          shipping_added_at?: string | null
+          shipping_carrier?: string | null
+          shipping_due_date?: string | null
+          shipping_label_at?: string | null
+          shipping_posted_at?: string | null
+          shipping_queue?: boolean
+          shipping_status?: string | null
+          shipping_tracking_code?: string | null
           status?: string
           store_id?: string
           total?: number
@@ -881,14 +1154,14 @@ export type Database = {
           duration_days_monthly: number
           duration_days_quarterly: number
           duration_days_yearly: number
-          features: Json
+          features: NonNullable<Json>
           id: string
           is_active: boolean
           kiwify_product_id: string | null
           kiwify_product_id_monthly: string | null
           kiwify_product_id_quarterly: string | null
           kiwify_product_id_yearly: string | null
-          limits: Json
+          limits: NonNullable<Json>
           name: string
           price: number
           price_monthly: number
@@ -897,6 +1170,7 @@ export type Database = {
           sort_order: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           billing_cycle?: string
           created_at?: string
@@ -905,14 +1179,14 @@ export type Database = {
           duration_days_monthly?: number
           duration_days_quarterly?: number
           duration_days_yearly?: number
-          features?: Json
+          features?: NonNullable<Json>
           id?: string
           is_active?: boolean
           kiwify_product_id?: string | null
           kiwify_product_id_monthly?: string | null
           kiwify_product_id_quarterly?: string | null
           kiwify_product_id_yearly?: string | null
-          limits?: Json
+          limits?: NonNullable<Json>
           name: string
           price?: number
           price_monthly?: number
@@ -929,14 +1203,14 @@ export type Database = {
           duration_days_monthly?: number
           duration_days_quarterly?: number
           duration_days_yearly?: number
-          features?: Json
+          features?: NonNullable<Json>
           id?: string
           is_active?: boolean
           kiwify_product_id?: string | null
           kiwify_product_id_monthly?: string | null
           kiwify_product_id_quarterly?: string | null
           kiwify_product_id_yearly?: string | null
-          limits?: Json
+          limits?: NonNullable<Json>
           name?: string
           price?: number
           price_monthly?: number
@@ -963,6 +1237,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           category?: string
           cost?: number
@@ -1011,6 +1286,7 @@ export type Database = {
           id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           created_at?: string
@@ -1047,6 +1323,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -1118,6 +1395,8 @@ export type Database = {
       }
       returns: {
         Row: {
+          courier_completed_at: string | null
+          courier_status: string
           created_at: string
           customer_phone: string | null
           id: string
@@ -1132,6 +1411,7 @@ export type Database = {
           product_price: number
           quantity: number
           reason: string | null
+          resolution_type: string
           restocked: boolean
           return_date: string
           status: string
@@ -1141,7 +1421,10 @@ export type Database = {
           user_id: string
           value_at_risk: number
         }
+        ComputedFields: never
         Insert: {
+          courier_completed_at?: string | null
+          courier_status?: string
           created_at?: string
           customer_phone?: string | null
           id?: string
@@ -1156,6 +1439,7 @@ export type Database = {
           product_price?: number
           quantity?: number
           reason?: string | null
+          resolution_type?: string
           restocked?: boolean
           return_date?: string
           status?: string
@@ -1166,6 +1450,8 @@ export type Database = {
           value_at_risk?: number
         }
         Update: {
+          courier_completed_at?: string | null
+          courier_status?: string
           created_at?: string
           customer_phone?: string | null
           id?: string
@@ -1180,6 +1466,7 @@ export type Database = {
           product_price?: number
           quantity?: number
           reason?: string | null
+          resolution_type?: string
           restocked?: boolean
           return_date?: string
           status?: string
@@ -1219,7 +1506,7 @@ export type Database = {
           ads_tax_pct: number
           card_fee_mode: string
           card_fee_pct: number
-          card_machine_fees: Json
+          card_machine_fees: NonNullable<Json>
           checkout_bg_color: string
           checkout_button_color: string
           checkout_button_label: string
@@ -1286,12 +1573,13 @@ export type Database = {
           user_id: string
           whatsapp: string
         }
+        ComputedFields: never
         Insert: {
           address?: string
           ads_tax_pct?: number
           card_fee_mode?: string
           card_fee_pct?: number
-          card_machine_fees?: Json
+          card_machine_fees?: NonNullable<Json>
           checkout_bg_color?: string
           checkout_button_color?: string
           checkout_button_label?: string
@@ -1363,7 +1651,7 @@ export type Database = {
           ads_tax_pct?: number
           card_fee_mode?: string
           card_fee_pct?: number
-          card_machine_fees?: Json
+          card_machine_fees?: NonNullable<Json>
           checkout_bg_color?: string
           checkout_button_color?: string
           checkout_button_label?: string
@@ -1459,6 +1747,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -1536,6 +1825,7 @@ export type Database = {
           slug: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -1570,6 +1860,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           created_at?: string
@@ -1625,6 +1916,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           billing_cycle?: string
           created_at?: string
@@ -1682,6 +1974,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email?: string | null
@@ -1704,6 +1997,57 @@ export type Database = {
         }
         Relationships: []
       }
+      team_members: {
+        Row: {
+          active: boolean
+          created_at: string
+          email: string
+          id: string
+          member_user_id: string
+          name: string
+          owner_id: string
+          permissions: string[]
+          role: string
+          store_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          created_at?: string
+          email?: string
+          id?: string
+          member_user_id: string
+          name?: string
+          owner_id: string
+          permissions?: string[]
+          role?: string
+          store_id: string
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          email?: string
+          id?: string
+          member_user_id?: string
+          name?: string
+          owner_id?: string
+          permissions?: string[]
+          role?: string
+          store_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "team_members_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       trial_invites: {
         Row: {
           code: string
@@ -1719,6 +2063,7 @@ export type Database = {
           trial_days: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           code: string
           conversions_count?: number
@@ -1756,6 +2101,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -1808,6 +2154,7 @@ export type Database = {
           title_color: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           background_color?: string
           brand_name?: string
@@ -1896,6 +2243,7 @@ export type Database = {
           stock: number | null
           user_id: string | null
         }
+        ComputedFields: never
         Relationships: []
       }
       settings_public: {
@@ -1948,6 +2296,7 @@ export type Database = {
           user_id: string | null
           whatsapp: string | null
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           card_fee_mode?: string | null
@@ -2057,8 +2406,10 @@ export type Database = {
           active: boolean
           created_at: string
           id: string
+          is_online: boolean
           last_login_at: string | null
           name: string
+          online_updated_at: string | null
           password_hash: string
           phone: string
           plate: string | null
@@ -2082,7 +2433,7 @@ export type Database = {
         Returns: Json
       }
       admin_list_clients: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           created_at: string
           email: string
@@ -2100,7 +2451,7 @@ export type Database = {
           whatsapp: string
         }[]
       }
-      admin_trial_stats: { Args: never; Returns: Json }
+      admin_trial_stats: { Args: Record<PropertyKey, never>; Returns: Json }
       apply_tracking_default_for_user: {
         Args: { _user_id: string }
         Returns: undefined
@@ -2109,6 +2460,68 @@ export type Database = {
         Args: { _courier_id: string; _order_ids: string[]; _store_id: string }
         Returns: Json
       }
+      assign_orders_to_courier_scheduled: {
+        Args: {
+          _courier_id: string
+          _order_ids: string[]
+          _scheduled_for: string
+          _store_id: string
+        }
+        Returns: Json
+      }
+      assign_return_to_courier: {
+        Args: {
+          _courier_id: string
+          _return_id: string
+          _scheduled_for?: string
+          _store_id: string
+        }
+        Returns: Json
+      }
+      bulk_update_products: {
+        Args: {
+          _action: string
+          _product_ids: string[]
+          _store_id: string
+          _value: number
+        }
+        Returns: Json
+      }
+      cancel_courier_delivery: {
+        Args: { _reason: string; _token: string }
+        Returns: Json
+      }
+      consume_courier_inventory_for_order: {
+        Args: {
+          _courier_id: string
+          _movement_type: string
+          _order_id: string
+          _store_id: string
+          _tracking_id: string
+        }
+        Returns: Json
+      }
+      courier_adjust_own_inventory: {
+        Args: {
+          _delta: number
+          _notes?: string
+          _product_id: string
+          _session: string
+          _variant_label: string
+        }
+        Returns: Json
+      }
+      courier_cache_delivery_geocode: {
+        Args: {
+          _formatted_address?: string
+          _lat: number
+          _lng: number
+          _session: string
+          _tracking_id: string
+        }
+        Returns: Json
+      }
+      courier_central_bootstrap: { Args: { _session: string }; Returns: Json }
       courier_create_session: {
         Args: { _courier_id: string; _token: string }
         Returns: Json
@@ -2126,6 +2539,7 @@ export type Database = {
         }
         Returns: Json
       }
+      courier_inventory_snapshot: { Args: { _session: string }; Returns: Json }
       courier_login: {
         Args: { _password: string; _phone: string; _slug: string }
         Returns: Json
@@ -2137,6 +2551,10 @@ export type Database = {
         Returns: boolean
       }
       courier_phone_without_ddi: { Args: { _phone: string }; Returns: string }
+      courier_set_online: {
+        Args: { _online: boolean; _session: string }
+        Returns: Json
+      }
       create_courier: {
         Args: {
           _active?: boolean
@@ -2150,8 +2568,10 @@ export type Database = {
           active: boolean
           created_at: string
           id: string
+          is_online: boolean
           last_login_at: string | null
           name: string
+          online_updated_at: string | null
           password_hash: string
           phone: string
           plate: string | null
@@ -2202,9 +2622,21 @@ export type Database = {
         Returns: boolean
       }
       delete_my_store: { Args: { _store_id: string }; Returns: boolean }
+      finalize_courier_delivery: {
+        Args: { _proof_url?: string; _signature_url?: string; _token: string }
+        Returns: Json
+      }
+      finalize_courier_delivery_v2: {
+        Args: { _payments?: Json; _token: string }
+        Returns: Json
+      }
       finalize_delivery_tracking: {
         Args: { _tracking_id: string }
         Returns: boolean
+      }
+      get_courier_history_period: {
+        Args: { _end: string; _start: string; _store_id: string }
+        Returns: Json
       }
       get_courier_load_detail: {
         Args: { _courier_id: string; _store_id: string }
@@ -2212,11 +2644,21 @@ export type Database = {
       }
       get_courier_loads: { Args: { _store_id: string }; Returns: Json }
       get_courier_view: { Args: { _token: string }; Returns: Json }
+      get_my_store_access: { Args: { _store_id: string }; Returns: Json }
+      get_public_checkout_payload: { Args: { _slug?: string }; Returns: Json }
+      get_public_product_available_stock: {
+        Args: { _product_id: string }
+        Returns: number
+      }
+      get_public_product_image: {
+        Args: { _product_id: string }
+        Returns: string
+      }
       get_store_by_slug: { Args: { _slug: string }; Returns: Json }
       get_tracking_public: { Args: { _code: string }; Returns: Json }
       get_trial_invite_info: { Args: { _code: string }; Returns: Json }
       get_zappfy_central_settings: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           background_color: string
           brand_name: string
@@ -2261,6 +2703,10 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      get_zappfy_central_theme_light: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -2269,16 +2715,40 @@ export type Database = {
         Returns: boolean
       }
       increment_tracking_view: { Args: { _code: string }; Returns: undefined }
+      inventory_sales_daily: {
+        Args: { _since: string; _store_id: string }
+        Returns: Json
+      }
       list_available_deliveries: { Args: { _slug: string }; Returns: Json }
       list_available_deliveries_v2: {
         Args: { _session: string }
         Returns: Json
       }
+      list_courier_inventory: { Args: { _store_id: string }; Returns: Json }
+      list_courier_inventory_movements: {
+        Args: { _courier_id: string; _limit?: number; _store_id: string }
+        Returns: Json
+      }
       list_couriers_for_store: { Args: { _store_id: string }; Returns: Json }
+      list_my_accessible_stores: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          created_at: string
+          id: string
+          is_default: boolean
+          is_owner: boolean
+          member_role: string
+          name: string
+          owner_id: string
+          permissions: string[]
+          slug: string
+          updated_at: string
+        }[]
+      }
       list_my_active_deliveries: { Args: { _session: string }; Returns: Json }
       list_my_delivery_load: { Args: { _session: string }; Returns: Json }
       list_my_stores: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           created_at: string
           id: string
@@ -2296,8 +2766,22 @@ export type Database = {
         }
       }
       list_order_assignments: { Args: { _store_id: string }; Returns: Json }
+      list_return_delivery_assignments: {
+        Args: { _store_id: string }
+        Returns: Json
+      }
       normalize_courier_phone: { Args: { _phone: string }; Returns: string }
+      owner_store_snapshot: { Args: { _store_id: string }; Returns: Json }
       redeem_trial_invite: { Args: { _code: string }; Returns: Json }
+      reserve_courier_inventory_for_order: {
+        Args: {
+          _courier_id: string
+          _order_id: string
+          _store_id: string
+          _tracking_id: string
+        }
+        Returns: Json
+      }
       reset_courier_password: {
         Args: { _id: string; _password_hash: string }
         Returns: boolean
@@ -2305,6 +2789,41 @@ export type Database = {
       reset_courier_password_for_store: {
         Args: { _id: string; _password: string; _store_id: string }
         Returns: boolean
+      }
+      restore_courier_inventory_for_unassignment: {
+        Args: {
+          _courier_id: string
+          _order_id: string
+          _store_id: string
+          _tracking_id: string
+        }
+        Returns: Json
+      }
+      save_courier_delivery_evidence: {
+        Args: {
+          _clear_proof?: boolean
+          _clear_signature?: boolean
+          _proof_url?: string
+          _signature_url?: string
+          _token: string
+        }
+        Returns: Json
+      }
+      save_courier_received_payments: {
+        Args: { _payments?: Json; _token: string }
+        Returns: Json
+      }
+      set_courier_inventory_quantity: {
+        Args: {
+          _courier_id: string
+          _movement_type?: string
+          _notes?: string
+          _product_id: string
+          _quantity: number
+          _store_id: string
+          _variant_label: string
+        }
+        Returns: Json
       }
       set_tracking_destination:
         | {
@@ -2363,6 +2882,40 @@ export type Database = {
         }
         Returns: string
       }
+      team_can_access_order: {
+        Args: { _order_id: string; _permission?: string }
+        Returns: boolean
+      }
+      team_can_access_store: { Args: { _store_id: string }; Returns: boolean }
+      team_create_order: {
+        Args: { _order: Json; _store_id: string }
+        Returns: Json
+      }
+      team_delete_order: {
+        Args: { _order_id: string; _store_id: string }
+        Returns: boolean
+      }
+      team_has_permission: {
+        Args: { _permission: string; _store_id: string }
+        Returns: boolean
+      }
+      team_order_json: {
+        Args: { _order_id: string; _store_id: string }
+        Returns: Json
+      }
+      team_store_snapshot: { Args: { _store_id: string }; Returns: Json }
+      team_update_checkout_settings: {
+        Args: { _patch: Json; _store_id: string }
+        Returns: Json
+      }
+      team_update_order: {
+        Args: { _order_id: string; _patch: Json; _store_id: string }
+        Returns: Json
+      }
+      team_update_order_status: {
+        Args: { _order_id: string; _status: string; _store_id: string }
+        Returns: Json
+      }
       update_courier: {
         Args: {
           _active: boolean
@@ -2376,8 +2929,10 @@ export type Database = {
           active: boolean
           created_at: string
           id: string
+          is_online: boolean
           last_login_at: string | null
           name: string
+          online_updated_at: string | null
           password_hash: string
           phone: string
           plate: string | null
