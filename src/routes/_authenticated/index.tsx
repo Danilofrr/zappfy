@@ -587,7 +587,7 @@ function Dashboard() {
   const bootstrapping = loading && state.orders.length === 0 && state.products.length === 0;
   if (bootstrapping) {
     return (
-      <AppShell title="Dashboard" subtitle="Carregando seus dados…">
+      <AppShell title="Dashboard empresarial" subtitle="Carregando seus dados…">
         <DashboardTopBar subtitle="Principal" />
         <div className="mb-5 h-16 rounded-2xl border border-border bg-card animate-pulse" />
         <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 lg:gap-4">
@@ -606,7 +606,7 @@ function Dashboard() {
 
 
   return (
-    <AppShell title="Dashboard" subtitle={`Saúde financeira — ${range.label}`}>
+    <AppShell title="Dashboard empresarial" subtitle={`Saúde financeira — ${range.label}`}>
       <DashboardTopBar subtitle="Principal" />
       <InventoryStockAlert />
       {/* Period filter */}

@@ -6,15 +6,12 @@ import { UserAvatar } from "@/components/UserAvatar";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { brl as formatBRL } from "@/lib/format";
 import { usePrivacy, mask } from "@/hooks/use-privacy";
-import { useTheme } from "@/lib/theme";
-import { Sun, Moon } from "lucide-react";
 import { useDashboardEdit } from "@/hooks/use-dashboard-layout";
 
 export function DashboardTopBar({ subtitle }: { subtitle?: string }) {
   const { user, state } = useStore();
   const { revenue } = useFinance();
   const { on: privacy, toggle: togglePrivacy } = usePrivacy();
-  const { theme, toggle: toggleTheme } = useTheme();
   const { on: editMode, toggle: toggleEdit } = useDashboardEdit();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const showEdit = path === "/";
@@ -70,15 +67,6 @@ export function DashboardTopBar({ subtitle }: { subtitle?: string }) {
             title={privacy ? "Mostrar valores" : "Ocultar valores"}
           >
             {privacy ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-          </button>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="grid h-7 w-7 place-items-center rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
-            title="Alternar tema"
-            aria-label="Alternar tema"
-          >
-            {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
           
           <Link
