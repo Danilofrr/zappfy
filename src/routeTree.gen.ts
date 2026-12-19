@@ -34,6 +34,7 @@ import { Route as AuthenticatedPlanosRouteImport } from './routes/_authenticated
 import { Route as AuthenticatedPersonalizarRastreamentoRouteImport } from './routes/_authenticated/personalizar-rastreamento'
 import { Route as AuthenticatedPersonalizarCheckoutRouteImport } from './routes/_authenticated/personalizar-checkout'
 import { Route as AuthenticatedPedidosRouteImport } from './routes/_authenticated/pedidos'
+import { Route as AuthenticatedPessoalRouteImport } from './routes/_authenticated/pessoal'
 import { Route as AuthenticatedMotoboysRouteImport } from './routes/_authenticated/motoboys'
 import { Route as AuthenticatedMinhaAssinaturaRouteImport } from './routes/_authenticated/minha-assinatura'
 import { Route as AuthenticatedMetasRouteImport } from './routes/_authenticated/metas'
@@ -195,6 +196,11 @@ const AuthenticatedPersonalizarCheckoutRoute =
 const AuthenticatedPedidosRoute = AuthenticatedPedidosRouteImport.update({
   id: '/pedidos',
   path: '/pedidos',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPessoalRoute = AuthenticatedPessoalRouteImport.update({
+  id: '/pessoal',
+  path: '/pessoal',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedMotoboysRoute = AuthenticatedMotoboysRouteImport.update({
@@ -408,6 +414,7 @@ export interface FileRoutesByFullPath {
   '/minha-assinatura': typeof AuthenticatedMinhaAssinaturaRoute
   '/motoboys': typeof AuthenticatedMotoboysRoute
   '/pedidos': typeof AuthenticatedPedidosRoute
+  '/pessoal': typeof AuthenticatedPessoalRoute
   '/personalizar-checkout': typeof AuthenticatedPersonalizarCheckoutRoute
   '/personalizar-rastreamento': typeof AuthenticatedPersonalizarRastreamentoRoute
   '/planos': typeof AuthenticatedPlanosRoute
@@ -466,6 +473,7 @@ export interface FileRoutesByTo {
   '/minha-assinatura': typeof AuthenticatedMinhaAssinaturaRoute
   '/motoboys': typeof AuthenticatedMotoboysRoute
   '/pedidos': typeof AuthenticatedPedidosRoute
+  '/pessoal': typeof AuthenticatedPessoalRoute
   '/personalizar-checkout': typeof AuthenticatedPersonalizarCheckoutRoute
   '/personalizar-rastreamento': typeof AuthenticatedPersonalizarRastreamentoRoute
   '/planos': typeof AuthenticatedPlanosRoute
@@ -527,6 +535,7 @@ export interface FileRoutesById {
   '/_authenticated/minha-assinatura': typeof AuthenticatedMinhaAssinaturaRoute
   '/_authenticated/motoboys': typeof AuthenticatedMotoboysRoute
   '/_authenticated/pedidos': typeof AuthenticatedPedidosRoute
+  '/_authenticated/pessoal': typeof AuthenticatedPessoalRoute
   '/_authenticated/personalizar-checkout': typeof AuthenticatedPersonalizarCheckoutRoute
   '/_authenticated/personalizar-rastreamento': typeof AuthenticatedPersonalizarRastreamentoRoute
   '/_authenticated/planos': typeof AuthenticatedPlanosRoute
@@ -590,6 +599,7 @@ export interface FileRouteTypes {
     | '/minha-assinatura'
     | '/motoboys'
     | '/pedidos'
+    | '/pessoal'
     | '/personalizar-checkout'
     | '/personalizar-rastreamento'
     | '/planos'
@@ -648,6 +658,7 @@ export interface FileRouteTypes {
     | '/minha-assinatura'
     | '/motoboys'
     | '/pedidos'
+    | '/pessoal'
     | '/personalizar-checkout'
     | '/personalizar-rastreamento'
     | '/planos'
@@ -708,6 +719,7 @@ export interface FileRouteTypes {
     | '/_authenticated/minha-assinatura'
     | '/_authenticated/motoboys'
     | '/_authenticated/pedidos'
+    | '/_authenticated/pessoal'
     | '/_authenticated/personalizar-checkout'
     | '/_authenticated/personalizar-rastreamento'
     | '/_authenticated/planos'
@@ -948,6 +960,13 @@ declare module '@tanstack/react-router' {
       path: '/pedidos'
       fullPath: '/pedidos'
       preLoaderRoute: typeof AuthenticatedPedidosRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/pessoal': {
+      id: '/_authenticated/pessoal'
+      path: '/pessoal'
+      fullPath: '/pessoal'
+      preLoaderRoute: typeof AuthenticatedPessoalRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/motoboys': {
@@ -1237,6 +1256,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedMinhaAssinaturaRoute: typeof AuthenticatedMinhaAssinaturaRoute
   AuthenticatedMotoboysRoute: typeof AuthenticatedMotoboysRoute
   AuthenticatedPedidosRoute: typeof AuthenticatedPedidosRoute
+  AuthenticatedPessoalRoute: typeof AuthenticatedPessoalRoute
   AuthenticatedPersonalizarCheckoutRoute: typeof AuthenticatedPersonalizarCheckoutRoute
   AuthenticatedPersonalizarRastreamentoRoute: typeof AuthenticatedPersonalizarRastreamentoRoute
   AuthenticatedPlanosRoute: typeof AuthenticatedPlanosRoute
@@ -1266,6 +1286,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedMinhaAssinaturaRoute: AuthenticatedMinhaAssinaturaRoute,
   AuthenticatedMotoboysRoute: AuthenticatedMotoboysRoute,
   AuthenticatedPedidosRoute: AuthenticatedPedidosRoute,
+  AuthenticatedPessoalRoute: AuthenticatedPessoalRoute,
   AuthenticatedPersonalizarCheckoutRoute:
     AuthenticatedPersonalizarCheckoutRoute,
   AuthenticatedPersonalizarRastreamentoRoute:

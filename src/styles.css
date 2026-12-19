@@ -307,3 +307,63 @@ img[alt="Comprovante"] + button:hover {
   background: #fef2f2 !important;
   color: #b91c1c !important;
 }
+
+/* Workspace visual system. Scoped so the checkout, delivery portal and admin keep their own styling. */
+.zappfy-workspace {
+  --workspace-positive: #35e879;
+  --workspace-danger: #ff6868;
+  --workspace-warning: #f5c451;
+  --workspace-shadow: 0 1px 2px rgb(0 0 0 / 0.15);
+}
+:root.light .zappfy-workspace {
+  --workspace-positive: #087d3c;
+  --workspace-danger: #bd2034;
+  --workspace-warning: #955a05;
+  --workspace-shadow: 0 1px 3px rgb(26 44 34 / 0.05);
+  --background: oklch(0.975 0.006 155);
+  --sidebar: oklch(0.995 0.002 155);
+  --sidebar-border: oklch(0.91 0.01 155);
+}
+.zappfy-workspace .zappfy-active-nav {
+  color: var(--workspace-positive);
+}
+.zappfy-workspace .zappfy-active-nav::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 25%;
+  bottom: 25%;
+  width: 3px;
+  border-radius: 0 4px 4px 0;
+  background: var(--workspace-positive);
+}
+.zappfy-workspace .zappfy-metric {
+  --metric-accent: var(--workspace-positive);
+  position: relative;
+  overflow: hidden;
+  box-shadow: var(--workspace-shadow);
+  border-inline-start: 3px solid var(--metric-accent);
+}
+.zappfy-workspace .zappfy-metric[data-tone="danger"] { --metric-accent: var(--workspace-danger); }
+.zappfy-workspace .zappfy-metric[data-tone="warning"] { --metric-accent: var(--workspace-warning); }
+.zappfy-workspace .zappfy-metric-icon {
+  color: var(--metric-accent);
+  background: color-mix(in srgb, var(--metric-accent) 12%, transparent);
+}
+.zappfy-workspace .zappfy-metric[data-tone="success"] .zappfy-metric-value { color: var(--workspace-positive); }
+.zappfy-workspace .zappfy-metric[data-tone="danger"] .zappfy-metric-value { color: var(--workspace-danger); }
+.zappfy-workspace .zappfy-metric[data-tone="warning"] .zappfy-metric-value { color: var(--workspace-warning); }
+.zappfy-workspace .card-neon {
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid rgba(var(--neon-rgb), .75);
+  box-shadow: var(--workspace-shadow);
+}
+.zappfy-workspace .card-neon-hover:hover {
+  border-color: rgba(var(--neon-rgb), .55);
+  box-shadow: var(--workspace-shadow);
+  transform: none;
+}
+.zappfy-workspace .shadow-elegant { box-shadow: var(--workspace-shadow); }
+.zappfy-workspace .personal-positive { color: var(--workspace-positive); }
+.zappfy-workspace .personal-negative { color: var(--workspace-danger); }
+.zappfy-workspace .personal-warning { color: var(--workspace-warning); }

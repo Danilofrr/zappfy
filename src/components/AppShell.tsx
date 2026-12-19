@@ -27,24 +27,30 @@ import {
   UsersRound,
   Loader2,
   RefreshCw,
+  Building2,
+  UserRound,
+  Receipt,
+  ArrowDownLeft,
+  ArrowUpRight,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/lib/store";
 import { ThemeToggle } from "@/lib/theme";
 import { SubscriptionStatusCard } from "@/components/SubscriptionStatusCard";
-import { usePlatformLogo } from "@/lib/usePlatformLogo";
 import { SupportWhatsBubble } from "@/components/SupportWhatsBubble";
-import { ActiveStoreProvider } from "@/lib/active-store";
 import { StoreSwitcher } from "@/components/StoreSwitcher";
 import { permissionForPath } from "@/lib/team-permissions";
+import { personalSection, type PersonalSection } from "@/lib/personal-finance";
 
-const navGroups: { label: string; items: { to: string; label: string; icon: any }[] }[] = [
+type NavItem = { to: string; label: string; icon: any; section?: PersonalSection };
+type NavGroup = { label: string; items: NavItem[] };
+const navGroups: NavGroup[] = [
   {
-    label: "Principal",
+    label: "Operação",
     items: [
       { to: "/", label: "Dashboard", icon: LayoutDashboard },
-      { to: "/pedidos", label: "Pedidos", icon: ShoppingCart },
+      { to: "/pedidos", label: "Pedidos e vendas", icon: ShoppingCart },
       { to: "/rastreamento", label: "Rastreamento", icon: MapPin },
       { to: "/produtos", label: "Estoque", icon: Boxes },
       
@@ -53,7 +59,7 @@ const navGroups: { label: string; items: { to: string; label: string; icon: any 
     ],
   },
   {
-    label: "Relatórios",
+    label: "Análises",
     items: [
       { to: "/por-produto", label: "Por Produto", icon: Package },
       { to: "/indicadores", label: "Indicadores", icon: Activity },
@@ -79,12 +85,45 @@ const navGroups: { label: string; items: { to: string; label: string; icon: any 
 
 ];
 
+const personalGroups: NavGroup[] = [
+  { label: "Finanças pessoais", items: [
+    { to: "/pessoal", section: "visao-geral", label: "Visão geral", icon: LayoutDashboard },
+    { to: "/pessoal", section: "lancamentos", label: "Lançamentos", icon: Receipt },
+    { to: "/pessoal", section: "despesas", label: "Despesas", icon: ArrowUpRight },
+    { to: "/pessoal", section: "receitas", label: "Receitas", icon: ArrowDownLeft },
+    { to: "/pessoal", section: "cartoes", label: "Cartões de crédito", icon: CreditCard },
+  ] },
+];
+
+function WorkspaceSwitch({ personal, onNavigate }: { personal: boolean; onNavigate?: () => void }) {
+  const common = "flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-[11px] sm:text-xs font-semibold transition-colors";
+  return (
+    <div className="flex gap-1 rounded-lg border border-sidebar-border bg-background/60 p-1" aria-label="Ambiente de trabalho">
+      <Link to="/" onClick={onNavigate} aria-current={!personal ? "page" : undefined} className={cn(common, !personal ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-secondary hover:text-foreground")}>
+        <Building2 className="h-3.5 w-3.5 shrink-0" /> <span>Empresa</span>
+      </Link>
+      <Link to="/pessoal" search={{ secao: "visao-geral" }} onClick={onNavigate} aria-current={personal ? "page" : undefined} className={cn(common, personal ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-secondary hover:text-foreground")}>
+        <UserRound className="h-3.5 w-3.5 shrink-0" /> <span>Pessoal</span>
+      </Link>
+    </div>
+  );
+}
+
+function ZappfyBrand() {
+  return <div className="flex items-center gap-2.5" aria-label="Zappfy">
+    <img src="/logo-bubble.png" alt="" className="h-9 w-9 shrink-0 object-contain" />
+    <span className="text-[25px] font-extrabold tracking-[-0.06em] text-foreground">Zapp<span className="text-primary">fy</span></span>
+  </div>;
+}
+
 export function AppShell({ children, title, subtitle, actions }: { children: ReactNode; title: string; subtitle?: string; actions?: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [open, setOpen] = useState(false);
+  const section = useRouterState({ select: (state) => personalSection((state.location.search as { secao?: unknown }).secao) });
+  const personal = pathname === "/pessoal" || pathname === "/pessoal/";
 
   const { signOut, user, access, accessStatus, retryAccess, hasPermission } = useStore();
-  const { sidebarLogo } = usePlatformLogo();
+  const canUsePersonal = access?.isOwner === true;
   const employeeName =
     (user?.user_metadata?.full_name as string | undefined)?.trim() ||
     user?.email?.split("@")[0] ||
@@ -98,70 +137,54 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
     return permission === null || hasPermission(permission);
   };
 
-  const primaryMobile = [
+  const primaryMobile: NavItem[] = personal ? (canUsePersonal ? personalGroups[0].items.filter((item) => item.section !== "lancamentos").map((item) => item.section === "cartoes" ? {...item, label: "Cartões"} : item) : []) : [
     { to: "/", label: "Dashboard", icon: LayoutDashboard },
     { to: "/pedidos", label: "Pedidos", icon: ShoppingCart },
     { to: "/produtos", label: "Estoque", icon: Boxes },
     { to: "/financeiro", label: "Financeiro", icon: Wallet },
   ].filter((item) => canSeeNavItem(item.to));
 
-  const visibleGroups = navGroups
-    .map((group) => ({ ...group, items: group.items.filter((item) => canSeeNavItem(item.to)) }))
+  const visibleGroups = (personal ? personalGroups : navGroups)
+    .map((group) => ({ ...group, items: group.items.filter((item) => !personal ? canSeeNavItem(item.to) : canUsePersonal) }))
     .filter((group) => group.items.length > 0);
 
+  const isActive = (item: NavItem) => item.section ? personal && section === item.section : item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);
+
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div className="zappfy-workspace min-h-screen bg-background text-foreground">
       {/* Mobile top bar (logo only) */}
       <header
         className="lg:hidden sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur"
         style={{ paddingTop: "env(safe-area-inset-top)" }}
       >
-        <div className="flex items-center justify-between pl-6 pr-3 h-[90px]">
-          <Link to="/" className="flex items-center min-w-0">
-            <img
-              src="/logo-full.png"
-              alt="Zappfy"
-              className="h-12 w-auto max-h-none max-w-none object-contain drop-shadow-[0_0_12px_rgba(34,197,94,0.45)]"
-            />
-          </Link>
+        <div className="flex items-center justify-between px-4 py-3">
+          <Link to="/" className="flex items-center min-w-0"><ZappfyBrand /></Link>
           <ThemeToggle />
         </div>
+        {canUsePersonal && <div className="px-4 pb-3"><WorkspaceSwitch personal={personal} /></div>}
       </header>
 
       <div className="flex">
         {/* Sidebar — desktop collapses to icons; on mobile acts as drawer opened by bottom "Menu" button */}
         <aside
           className={cn(
-            "fixed lg:sticky top-0 left-0 z-50 h-screen shrink-0 border-r border-sidebar-border bg-sidebar transition-transform duration-300 ease-out",
-            "w-[260px]",
+            "fixed lg:sticky top-0 left-0 z-50 h-dvh shrink-0 border-r border-sidebar-border bg-sidebar transition-transform duration-300 ease-out",
+            "w-[248px]",
             open ? "translate-x-0" : "-translate-x-full lg:translate-x-0",
           )}
         >
           <div className="flex h-full flex-col pt-[env(safe-area-inset-top)] lg:pt-0">
-            <div className="relative flex items-center pl-6 pr-3 h-[90px] border-b border-sidebar-border bg-gradient-to-b from-sidebar-accent/30 to-transparent">
-              <Link
-                to="/"
-                onClick={() => setOpen(false)}
-                className="flex items-center min-w-0 w-full h-full text-2xl font-bold justify-start"
-              >
-                {/* Full logo always */}
-                <img
-                  src="/logo-full.png"
-                  alt="Zappfy"
-                  className="block h-12 w-auto max-h-none max-w-none object-contain drop-shadow-[0_0_12px_rgba(34,197,94,0.45)]"
-                />
-
-              </Link>
-              <button
-                onClick={() => setOpen(false)}
-                className="lg:hidden absolute right-3 top-1/2 -translate-y-1/2 grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-card"
-                aria-label="Fechar menu"
-              >
-                <X className="h-5 w-5" />
-              </button>
+            <div className="relative shrink-0 px-4 pt-5 pb-4 border-b border-sidebar-border">
+              <div className="flex items-center justify-between gap-2">
+                <Link to="/" onClick={() => setOpen(false)}><ZappfyBrand /></Link>
+                <button type="button" onClick={() => setOpen(false)} className="lg:hidden grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-card" aria-label="Fechar menu">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              {canUsePersonal && <div className="mt-5"><WorkspaceSwitch personal={personal} onNavigate={() => setOpen(false)} /></div>}
             </div>
 
-            <nav aria-label="Menu principal" className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-3 space-y-4">
+            <nav aria-label="Menu principal" className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-3 py-4 space-y-5">
               {accessStatus === "unavailable" && (
                 <div role="status" className="rounded-lg border border-border bg-card px-3 py-2.5 text-xs text-muted-foreground">
                   <p>{access ? "Reconectando às permissões..." : "Não foi possível carregar suas permissões."}</p>
@@ -195,21 +218,23 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
 
                     {group.items.map((item) => {
                       const Icon = item.icon;
-                      const active = item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);
+                      const active = isActive(item);
                       return (
                         <Link
-                          key={item.to}
+                          key={item.section ?? item.to}
                           to={item.to}
+                          search={item.section ? { secao: item.section } : undefined}
+                          aria-current={active ? "page" : undefined}
                           onClick={() => setOpen(false)}
                           title={item.label}
                           className={cn(
-                            "relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200",
+                            "relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-medium transition-colors",
                             active
-                              ? "bg-primary text-primary-foreground shadow-[0_0_18px_rgba(34,197,94,0.55),0_0_4px_rgba(34,197,94,0.9)_inset] ring-1 ring-primary/60"
+                              ? "zappfy-active-nav bg-primary/12 font-semibold"
                               : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground",
                           )}
                         >
-                          <Icon className={cn("h-5 w-5 shrink-0", active && "text-primary-foreground drop-shadow-[0_0_6px_rgba(34,197,94,0.9)]")} />
+                          <Icon className={cn("h-[18px] w-[18px] shrink-0", active && "text-current")} />
                           <span className="truncate whitespace-nowrap">{item.label}</span>
                         </Link>
                       );
@@ -219,9 +244,10 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
               })}
             </nav>
 
-            <div className="border-t border-sidebar-border p-3 space-y-2 mt-4">
-              {access?.isOwner === true && <SubscriptionStatusCard variant="sidebar" />}
-              <StoreSwitcher />
+            <div className="shrink-0 border-t border-sidebar-border p-3 space-y-2">
+              {!personal && access?.isOwner === true && <SubscriptionStatusCard variant="sidebar" />}
+              {!personal && <StoreSwitcher />}
+              {personal && <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground"><UserRound className="h-4 w-4 text-primary" /> Conta pessoal</div>}
               {access?.isOwner === false ? (
                 <div className="rounded-xl border border-primary/20 bg-gradient-to-br from-primary/10 to-transparent p-2.5">
                   <div className="flex items-center gap-2.5">
@@ -275,16 +301,19 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
 
         {/* Main */}
         <main className="flex-1 min-w-0">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-6 lg:py-8 pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-8">
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-4 mb-6 lg:mb-8">
+          <div className="border-b border-border bg-card/85">
+            <div className="mx-auto max-w-[1500px] flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 lg:px-8 py-5">
               <div className="min-w-0">
-                <h1 className="truncate text-2xl lg:text-3xl font-bold tracking-tight">{title}</h1>
+                <h1 className="text-2xl lg:text-[27px] font-bold tracking-tight leading-tight">{title}</h1>
                 {subtitle && <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>}
               </div>
-              <div className="shrink-0 flex items-center gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 {actions}
+                <ThemeToggle className="hidden lg:grid" />
               </div>
             </div>
+          </div>
+          <div className="mx-auto max-w-[1500px] px-4 sm:px-6 lg:px-8 py-5 lg:py-7 pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-8">
             {children}
           </div>
         </main>
@@ -301,17 +330,19 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
         >
           {primaryMobile.map((item) => {
             const Icon = item.icon;
-            const active = item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);
+            const active = isActive(item);
             return (
               <Link
-                key={item.to}
+                key={item.section ?? item.to}
                 to={item.to}
+                search={item.section ? { secao: item.section } : undefined}
+                aria-current={active ? "page" : undefined}
                 className={cn(
                   "flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors",
                   active ? "text-primary" : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                <Icon className={cn("h-5 w-5", active && "drop-shadow-[0_0_6px_rgba(34,197,94,0.9)]")} />
+                <Icon className={cn("h-5 w-5", active && "text-primary")} />
                 <span className="truncate max-w-full px-1">{item.label}</span>
               </Link>
             );
@@ -351,35 +382,19 @@ export function StatCard({
   /** RGB triplet to override the default green neon, e.g. "139 92 246" */
   neon?: string;
 }) {
-  const toneCls =
-    tone === "success"
-      ? ""
-      : tone === "danger"
-      ? "text-destructive"
-      : tone === "warning"
-      ? "text-warning"
-      : "text-foreground";
-  const style = neon ? ({ ["--neon-rgb" as any]: neon.replace(/\s+/g, ", ") } as React.CSSProperties) : undefined;
-  const valueStyle = neon
-    ? { color: `rgb(${neon.replace(/\s+/g, ", ")})`, textShadow: `0 0 12px rgba(${neon.replace(/\s+/g, ", ")}, 0.65)` }
-    : undefined;
+  const style = neon ? ({ "--metric-accent": `rgb(${neon.replace(/\s+/g, ", ")})` } as CSSProperties) : undefined;
   return (
-    <div className="rounded-2xl border border-border bg-card p-5 card-neon card-neon-hover" style={style}>
-      <div className="flex items-center justify-between">
-        <span className="text-xs uppercase tracking-wider text-muted-foreground">{label}</span>
+    <div data-tone={tone} className="zappfy-metric min-w-0 rounded-xl border border-border bg-card px-4 py-4 sm:p-5" style={style}>
+      <div className="flex items-start justify-between gap-2">
+        <span className="min-w-0 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">{label}</span>
         {Icon && (
-          <div className="grid h-8 w-8 place-items-center rounded-lg bg-primary/10 ring-1 ring-primary/20">
-            <Icon className="h-4 w-4 text-primary" />
+          <div className="zappfy-metric-icon grid h-8 w-8 shrink-0 place-items-center rounded-lg">
+            <Icon className="h-4 w-4" />
           </div>
         )}
       </div>
-      <div
-        className={cn("mt-3 text-2xl font-bold tracking-tight", toneCls, tone === "success" && !neon && "text-primary")}
-        style={valueStyle}
-      >
-        {value}
-      </div>
-      {hint && <div className="mt-1 text-xs text-muted-foreground">{hint}</div>}
+      <div className="zappfy-metric-value mt-2 break-words text-xl sm:text-[25px] font-bold tracking-tight tabular-nums">{value}</div>
+      {hint && <div className="mt-1.5 text-xs text-muted-foreground">{hint}</div>}
     </div>
   );
 }

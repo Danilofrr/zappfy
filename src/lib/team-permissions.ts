@@ -34,6 +34,7 @@ export const TEAM_PERMISSION_OPTIONS: Array<{
 ];
 
 export function permissionForPath(pathname: string): TeamPermission | "owner" | null {
+  if (pathname === "/pessoal" || pathname.startsWith("/pessoal/")) return "owner";
   if (pathname === "/") return "dashboard";
   if (pathname.startsWith("/pedidos")) return "orders";
   if (pathname.startsWith("/personalizar-rastreamento")) return "owner";
