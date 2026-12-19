@@ -21,6 +21,7 @@ export interface PersonalTransaction {
   settled_date: string | null;
   card_id: string | null;
   created_at: string;
+  notes?: string;
   paid_amount?: number;
   installment_group_id?: string | null;
   installment_number?: number | null;
@@ -114,6 +115,7 @@ export type PersonalAccountKind = "bank" | "jar" | "investment" | "asset" | "lia
 export interface PersonalAccount {
   id: string; kind: PersonalAccountKind; name: string; opening_amount: number;
   target_amount: number | null; current_value: number | null; notes: string;
+  emoji?: string; target_date?: string | null;
 }
 export interface PersonalMovement {
   id: string; from_account_id: string | null; to_account_id: string | null; amount: number;
@@ -191,4 +193,62 @@ export function personalStatement(rows: PersonalTransaction[], payments: Persona
     result.push({id:m.id,date:m.movement_date,label:m.description,account:from+" → "+to,signed,amount:Number(m.amount),kind:internal?"transfer":"adjustment"});
   }
   return result.sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
+}
+
+export const PERSONAL_CATEGORIES: Record<PersonalKind, readonly string[]> = {
+  expense: ["Moradia","Alimentação","Transporte","Saúde","Educação","Contas da casa","Internet e telefone","Assinaturas","Lazer","Compras","Família","Pets","Cartão de crédito","Impostos","Outros"],
+  income: ["Salário","Pró-labore","Comissão","Freelance","Vendas","Renda extra","Reembolso","Presentes","Outros"],
+};
+const normalizeLabel = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("pt-BR").trim();
+const categoryIcons: [RegExp,string][] = [
+  [/moradia|aluguel|casa|imovel|reforma|apartamento/, "🏠"],
+  [/alimentacao|mercado|comida|restaurante|lanche|feira/, "🍔"],
+  [/transporte|gasolina|combustivel|carro|moto|uber|veiculo/, "🚗"],
+  [/saude|academia|farmacia|medico|dentista/, "💊"],
+  [/educacao|curso|escola|faculdade|livro/, "📚"],
+  [/internet|telefone|celular/, "📱"],
+  [/assinatura|streaming|netflix/, "🎬"],
+  [/contas da casa|energia|agua|luz|gas$/, "💡"],
+  [/lazer|entretenimento|cinema|passeio/, "🎉"],
+  [/compras|roupa|vestuario/, "🛍️"],
+  [/familia|filhos|crianca/, "👨‍👩‍👧"],
+  [/pets|animal|cachorro|gato/, "🐾"],
+  [/cartao|credito/, "💳"],
+  [/imposto|taxa|tributo/, "🧾"],
+  [/salario|pro-labore|trabalho/, "💼"],
+  [/comissao|vendas|venda/, "🤝"],
+  [/freelance|servico/, "💻"],
+  [/renda extra|bonus/, "💰"],
+  [/reembolso|devolucao/, "↩️"],
+  [/presente|doacao/, "🎁"],
+  [/viagem|ferias|aviao/, "✈️"],
+  [/reserva|emergencia/, "🛟"],
+];
+export function personalCategoryEmoji(name: string): string {
+  const existing = name.trim().match(/^\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier}|\u200D\p{Extended_Pictographic})*/u)?.[0];
+  if(existing) return existing;
+  const normalized=normalizeLabel(name);
+  return categoryIcons.find(([pattern])=>pattern.test(normalized))?.[1] ?? "🏷️";
+}
+export function personalCategoryLabel(name: string): string {
+  const emoji=personalCategoryEmoji(name);
+  return name.trim().startsWith(emoji)?name.trim():emoji+" "+name;
+}
+export function personalCategoryOptions(rows: PersonalTransaction[], kind: PersonalKind): string[] {
+  // Reuse custom categories already saved by this account, including previous months.
+  const categories=new Map<string,string>();
+  for(const name of [...PERSONAL_CATEGORIES[kind],...rows.filter(r=>r.kind===kind).map(r=>r.category)]) {
+    const value=name.trim(); if(value&&!categories.has(normalizeLabel(value)))categories.set(normalizeLabel(value),value);
+  }
+  return [...categories.values()];
+}
+export const PERSONAL_GOAL_EMOJIS = ["🐷","🚗","🏠","✈️","🛟","🏖️","💍","🎓","📱","💻","🎁","💰","🎯","🛵","🛍️","🏋️","👶","🐾","❤️","⭐"];
+export function personalAccountEmoji(account: Pick<PersonalAccount,"kind"|"name"|"emoji">): string {
+  if(account.emoji) return account.emoji;
+  if(account.kind==="bank") return "🏦";
+  if(account.kind==="investment") return "📈";
+  if(account.kind==="asset") return "🏡";
+  if(account.kind==="liability") return "🧾";
+  const emoji=personalCategoryEmoji(account.name);
+  return emoji==="🏷️"?"🐷":emoji;
 }

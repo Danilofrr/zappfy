@@ -81,3 +81,20 @@ test("fixed expenses can repeat monthly while preserving their original due day"
   assert.deepEqual(monthlyDueDates("2027-01-31",3),["2027-01-31","2027-02-28","2027-03-31"]);
   assert.throws(()=>monthlyDueDates("2027-02-30",3));
 });
+
+import {personalCategoryEmoji,personalCategoryLabel,personalCategoryOptions,personalAccountEmoji} from "../src/lib/personal-finance.ts";
+test("personal category emojis are semantic, accent tolerant and never doubled",()=>{
+  assert.equal(personalCategoryLabel("Moradia"),"🏠 Moradia");
+  assert.equal(personalCategoryEmoji("Saúde"),"💊");
+  assert.equal(personalCategoryLabel("🐾 Pet"),"🐾 Pet");
+  assert.equal(personalCategoryLabel("Personalizada"),"🏷️ Personalizada");
+  assert.equal(personalAccountEmoji({name:"Carro",kind:"jar"}),"🚗");
+  assert.equal(personalAccountEmoji({name:"Carro",kind:"jar",emoji:"⭐"}),"⭐");
+});
+test("saved custom categories are reusable without mixing expense and income",()=>{
+  const rows=[entry({category:"Música",kind:"expense"}),entry({category:"MÚSICA",kind:"expense"}),entry({category:"Venda de bicicleta",kind:"income"})];
+  const options=personalCategoryOptions(rows,"expense");
+  assert.equal(options.filter(c=>c.toLocaleLowerCase("pt-BR")==="música").length,1);
+  assert.ok(!options.includes("Venda de bicicleta"));
+  assert.ok(personalCategoryOptions(rows,"income").includes("Venda de bicicleta"));
+});
