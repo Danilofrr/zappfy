@@ -14,6 +14,7 @@ on:
       - "tests/personal-finance.test.ts"
       - "supabase/migrations/*personal_finance_workspace*"
       - "supabase/migrations/*personal_finance_extended_modules*"
+      - "supabase/migrations/*personal_finance_quick_entry_and_goals*"
       - "src/lib/store-access.ts"
       - "src/components/AppShell.tsx"
       - "tests/store-access.test.ts"

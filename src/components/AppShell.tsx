@@ -173,7 +173,7 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
   const isActive = (item: NavItem) => item.section ? personal && section === item.section : item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);
 
   return (
-    <div className="zappfy-workspace min-h-screen bg-background text-foreground">
+    <div className={cn("zappfy-workspace min-h-screen bg-background text-foreground",personal&&"zappfy-personal")}>
       {/* Mobile top bar (logo only) */}
       <header
         className="lg:hidden sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur"

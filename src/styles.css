@@ -474,3 +474,73 @@ img[alt="Comprovante"] + button:hover {
 
 :root.light .zappfy-sidebar .zappfy-sidebar-personal-account .text-primary { color: #fff; }
 :root.light .zappfy-sidebar .zappfy-sidebar-store > button > div:first-child { background: rgb(255 255 255 / 0.13); --tw-ring-color: rgb(255 255 255 / 0.3); }
+
+/* Personal finance: a compact workspace, with inline registration and legible
+   responsive transaction lists. Company pages keep their existing layout. */
+.zappfy-personal .zappfy-sidebar nav { padding-block: .75rem; }
+.zappfy-personal .zappfy-sidebar nav > * + * { margin-top: .75rem; }
+.zappfy-personal .zappfy-sidebar .zappfy-sidebar-link { padding-block: .5rem; gap: .65rem; }
+.personal-layout { min-width:0; }
+.personal-split { display:grid; gap:1rem; grid-template-columns:minmax(0,1fr); align-items:start; }
+@media (min-width: 1200px) {
+  .personal-split { grid-template-columns:minmax(260px, 320px) minmax(0,1fr); }
+}
+@media (min-width: 1600px) {
+  .personal-split { grid-template-columns: minmax(300px, 350px) minmax(0,1fr); }
+}
+.personal-form-card { min-width:0; padding:1rem; background:var(--card); border:1px solid var(--border); border-radius:.9rem; }
+.personal-form-card h2 { font-size:.95rem; }
+.personal-form label { font-size:.8rem; gap:.35rem; min-width:0; }
+.personal-form .input, .personal-form input { width:100%; min-width:0; font-size:.875rem; }
+.personal-form select.input { height:2.5rem; padding-block:.375rem; }
+.personal-form textarea.input { min-height:64px; height:auto; }
+.personal-form-pair { display:grid; grid-template-columns: minmax(0, .9fr) minmax(0,1.1fr); gap:.65rem; }
+@media(max-width:359px){ .personal-form-pair { grid-template-columns:1fr; } }
+.personal-list-header { padding:1rem; }
+.personal-mini-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.55rem; }
+.personal-mini-metric { min-width:0; padding:.65rem .75rem; border:1px solid var(--border); border-radius:.7rem; background:color-mix(in srgb,var(--card),var(--secondary) 16%); }
+.personal-mini-metric > span { display:block; font-size:.7rem; font-weight:500; color:var(--muted-foreground); }
+.personal-mini-metric > strong { display:block; margin-top:.25rem; font-size:.98rem; line-height:1.4; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+@media(max-width:410px){ .personal-mini-stats { grid-template-columns:1fr; gap:.4rem; } .personal-mini-metric {display:flex;align-items:center;justify-content:space-between;gap:.5rem;} .personal-mini-metric > strong {margin:0;} }
+.personal-category-chip { display:inline-flex; align-items:center; max-width:100%; padding:.2rem .4rem; border-radius:.35rem; background:color-mix(in srgb,var(--secondary),transparent 18%); color:var(--foreground); font-size:.75rem; line-height:1.3; overflow-wrap:anywhere; }
+.personal-table-wrap { container-type:inline-size; }
+.personal-table { min-width:0; table-layout:auto; }
+.personal-table th, .personal-table td { padding:.65rem .65rem; }
+.personal-table th { font-size:.66rem; text-transform:none; letter-spacing:0; white-space:nowrap; }
+.personal-table .personal-cell-description { min-width:90px; max-width:240px; }
+.personal-table td { vertical-align:middle; }
+.personal-table .personal-cell-date { font-size:.75rem; }
+.personal-table .personal-cell-actions { white-space:nowrap; }
+.personal-table .personal-cell-actions button { width:1.85rem; height:1.85rem; }
+.personal-table .personal-cell-actions svg { width:.9rem; height:.9rem; }
+@container (max-width: 650px) {
+  .personal-table thead { display:none; }
+  .personal-table tbody, .personal-table tr { display:block; }
+  .personal-table tbody tr { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,auto); gap:.3rem .6rem; padding:.75rem 1rem; }
+  .personal-table tbody td { min-width:0; padding:0; }
+  .personal-table .personal-cell-description {grid-column:1;grid-row:1;max-width:none;min-width:0;}
+  .personal-table .personal-cell-value {grid-column:2;grid-row:1;align-self:center;font-size:.875rem;}
+  .personal-table .personal-cell-category {grid-column:1;grid-row:2;}
+  .personal-table .personal-cell-status {grid-column:2;grid-row:2;justify-self:end;}
+  .personal-table .personal-cell-date {grid-column:1;grid-row:3;align-self:center;}
+  .personal-table .personal-cell-actions {grid-column:2;grid-row:3;}
+}
+.personal-layout .zappfy-metric { border-inline-start-width:1px; padding:.9rem 1rem; box-shadow:none; }
+.personal-layout .zappfy-metric-value {font-size:clamp(1.15rem,1.8vw,1.55rem);}
+.personal-layout .zappfy-metric-icon {width:1.8rem;height:1.8rem;}
+.personal-emoji { display:grid; place-items:center; flex-shrink:0; width:2.5rem; height:2.5rem; border-radius:.75rem; background:color-mix(in srgb,var(--primary) 9%,var(--secondary)); font-size:1.35rem; line-height:1; }
+.personal-emoji-small { width:2rem;height:2rem;font-size:.95rem; }
+.personal-goal-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr)); gap:.85rem; }
+.personal-goal-card,.personal-account-card { min-width:0; padding:1rem; border:1px solid var(--border); background:var(--card); border-radius:.9rem; }
+.personal-goal-card { --goal-accent:var(--workspace-positive,var(--primary)); border-left:3px solid color-mix(in srgb,var(--goal-accent),transparent 12%); }
+.personal-goal-card:nth-child(3n+2) { --goal-accent:var(--workspace-warning,var(--primary)); }
+.personal-goal-card:nth-child(3n+3) { --goal-accent:#279b9d; }
+.personal-goal-progress { background:var(--goal-accent); }
+.personal-emoji-picker { display:grid; grid-template-columns:repeat(auto-fit,minmax(36px,1fr)); gap:.3rem; }
+.personal-emoji-option { display:grid; place-items:center; min-height:36px; border:1px solid var(--border); border-radius:.5rem; font-size:1.12rem; background:var(--card); }
+.personal-emoji-option:hover { background:var(--secondary); }
+.personal-emoji-option[aria-pressed="true"] {border-color:var(--primary); background:color-mix(in srgb,var(--primary) 12%,var(--card)); box-shadow:0 0 0 1px var(--primary);}
+
+.personal-account-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr)); gap:.8rem; }
+.personal-table .personal-cell-category {max-width:155px;}
+@container (max-width:650px){.personal-table .personal-cell-category {max-width:none;}}
