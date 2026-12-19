@@ -8,10 +8,12 @@ on:
       - "src/lib/team-permissions.ts"
       - "src/routes/_authenticated/pessoal.tsx"
       - "src/components/DashboardTopBar.tsx"
+      - "src/components/PersonalFinancePanels.tsx"
       - "src/styles.css"
       - "src/routeTree.gen.ts"
       - "tests/personal-finance.test.ts"
       - "supabase/migrations/*personal_finance_workspace*"
+      - "supabase/migrations/*personal_finance_extended_modules*"
       - "src/lib/store-access.ts"
       - "src/components/AppShell.tsx"
       - "tests/store-access.test.ts"
@@ -47,7 +49,7 @@ jobs:
         run: |
           set -euo pipefail
           bunx tsc --noEmit > /tmp/zappfy-tsc.txt 2>&1 || true
-          if grep -E '^src/(lib/(store|store-access|returns-date-filter|personal-finance|team-permissions)|components/(AppShell|DashboardTopBar)|routes/_authenticated/(index|trocas|pedidos|route|pessoal))\.(ts|tsx)\(' /tmp/zappfy-tsc.txt; then
+          if grep -E '^src/(lib/(store|store-access|returns-date-filter|personal-finance|team-permissions)|components/(AppShell|DashboardTopBar|PersonalFinancePanels)|routes/_authenticated/(index|trocas|pedidos|route|pessoal))\.(ts|tsx)\(' /tmp/zappfy-tsc.txt; then
             echo "TypeScript error in changed workspace files" >&2
             exit 1
           fi

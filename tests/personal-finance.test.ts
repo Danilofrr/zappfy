@@ -45,3 +45,39 @@ test("personal routes remain owner-only and business permission mapping is uncha
   assert.equal(permissionForPath("/pedidos"), "orders");
   assert.equal(permissionForPath("/produtos"), "inventory");
 });
+
+import { accountBalances, outstandingAmount, personalNetWorth, personalStatement, splitInstallments, withPaidAmounts, type PersonalAccount, type PersonalPayment, type PersonalMovement } from "../src/lib/personal-finance.ts";
+test("partial payments only reduce the remaining balance, and income/expenses are not double counted",()=>{
+  const tx=entry({id:"one",amount:1000});
+  const payment:PersonalPayment={id:"p",transaction_id:"one",amount:350,payment_date:"2026-12-12",bank_id:"bank",created_at:""};
+  const [row]=withPaidAmounts([tx],[payment]);
+  assert.equal(outstandingAmount(row),650);
+  const summary=calculatePersonalMonth([row],"2026-12");
+  assert.equal(summary.paid,350);assert.equal(summary.pendingExpenses,650);assert.equal(summary.expenses,1000);
+});
+test("installments preserve total cents and clamp end-of-month due dates",()=>{
+  const items=splitInstallments(100,3,"2026-12-31");
+  assert.deepEqual(items.map(x=>x.due_date),["2026-12-31","2027-01-31","2027-02-28"]);
+  assert.deepEqual(items.map(x=>x.amount),[33.34,33.33,33.33]);
+  assert.throws(()=>splitInstallments(0.01,3,"2026-12-31"));
+});
+test("linked payments reduce bank balance; transfers to jars and investments don't duplicate net worth",()=>{
+  const account=(id:string,kind:PersonalAccount["kind"],opening_amount:number,current_value:number|null=null):PersonalAccount=>({id,kind,name:id,opening_amount,target_amount:null,current_value,notes:""});
+  const accounts=[account("bank","bank",1000),account("jar","jar",0),account("investment","investment",0),account("asset","asset",500,500),account("liability","liability",0,100)];
+  const rows=[entry({id:"expense",amount:100})];
+  const payments:PersonalPayment[]=[{id:"payment",transaction_id:"expense",amount:100,payment_date:"2026-12-12",bank_id:"bank",created_at:""}];
+  const moves:PersonalMovement[]=[{id:"move",from_account_id:"bank",to_account_id:"jar",amount:200,movement_date:"2026-12-12",description:"Reserva",created_at:""},{id:"invest",from_account_id:"bank",to_account_id:"investment",amount:50,movement_date:"2026-12-12",description:"Aporte",created_at:""}];
+  const balances=accountBalances(accounts,rows,payments,moves);
+  assert.equal(balances.get("bank"),650);assert.equal(balances.get("jar"),200);
+  const wealth=personalNetWorth(accounts,balances);
+  assert.equal(wealth.net,1300);assert.equal(wealth.investment,50);
+  assert.equal(personalStatement(rows,payments,accounts,moves,"2026-12").reduce((a,r)=>a+r.signed,0),-100);
+  assert.equal(personalStatement(rows,payments,accounts,moves,"2026-12","bank").reduce((a,r)=>a+r.signed,0),-350);
+});
+test("all personal module routes are supported",()=>{for(const section of ["resumo","contas-a-pagar","gastos-fixos","gastos-variaveis","parcelamentos","cartoes","receitas","cofrinhos","bancos","baixas-parciais","extrato","investimentos","patrimonio"])assert.equal(personalSection(section),section)});
+
+import {monthlyDueDates} from "../src/lib/personal-finance.ts";
+test("fixed expenses can repeat monthly while preserving their original due day",()=>{
+  assert.deepEqual(monthlyDueDates("2027-01-31",3),["2027-01-31","2027-02-28","2027-03-31"]);
+  assert.throws(()=>monthlyDueDates("2027-02-30",3));
+});
