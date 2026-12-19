@@ -40,6 +40,10 @@ type ReturnRow = {
   order_id: string | null;
   notes: string; restocked: boolean;
   resolution_type: "return" | "exchange_same" | "exchange_other";
+  replacement_stock_managed?: boolean;
+  replacement_stock_product_id?: string | null;
+  replacement_stock_quantity?: number;
+  replacement_stock_finalized?: boolean;
   courier_status?: string | null;
   courier_completed_at?: string | null;
 };
@@ -106,7 +110,7 @@ function mergeReturnRow(previous: ReturnRow, next: ReturnRow): ReturnRow {
 }
 
 function TrocasPage() {
-  const { state, user, access, updateProduct, updateOrderStatus } = useStore();
+  const { state, user, access, updateProduct, updateOrderStatus, retryAccess } = useStore();
   const { activeStoreId } = useActiveStore();
   const [rows, setRows] = useState<ReturnRow[]>([]);
   const [tab, setTab] = useState<"cliente" | "fornecedor">("cliente");
@@ -267,6 +271,8 @@ function TrocasPage() {
   async function restockIfNeeded(row: ReturnRow) {
     if (row.status !== "devolvido_estoque") return row;
     if (row.restocked) return row;
+    // New exchanges are handled transactionally by the database, including an explicit return to stock.
+    if (row.replacement_stock_managed && row.type === "cliente" && row.resolution_type !== "return") return row;
     if (!row.product_id) {
       toast.warning("Não foi possível devolver ao estoque porque o produto não está vinculado a esta troca.");
       return row;
@@ -283,7 +289,7 @@ function TrocasPage() {
   }
 
   async function cancelLinkedOrderIfNeeded(row: ReturnRow) {
-    if (row.status !== "devolvido_estoque") return;
+    if (row.status !== "devolvido_estoque" || row.resolution_type !== "return") return;
     if (!row.order_id) return;
     const order = state.orders.find((o) => o.id === row.order_id);
     if (!order || order.status === "cancelado" || order.status === "entregue") return;
@@ -302,12 +308,17 @@ function TrocasPage() {
     updated = await restockIfNeeded(updated);
     await cancelLinkedOrderIfNeeded(updated);
     setRows((p) => p.map((x) => x.id === id ? mergeReturnRow(x, updated) : x));
+    if (updated.replacement_stock_managed) retryAccess();
   }
   async function del(id: string) {
-    if (!confirm("Excluir este registro?")) return;
+    const row = rows.find((r) => r.id === id);
+    const recorded = Number(row?.replacement_stock_quantity ?? 0) > 0;
+    const completed = row?.replacement_stock_finalized || row?.status === "resolvido" || row?.courier_status === "completed";
+    if (!confirm(recorded ? (completed ? "Excluir o registro? O produto já entregue não será devolvido ao estoque." : "Excluir a troca? O produto reservado voltará ao estoque se a troca ainda não foi enviada.") : "Excluir este registro?")) return;
     const { error } = await (supabase.from("returns" as any) as any).delete().eq("id", id);
     if (error) return toast.error(error.message);
     setRows((p) => p.filter((x) => x.id !== id));
+    if (recorded && !completed) retryAccess();
     toast.success("Registro excluído");
   }
 
@@ -487,6 +498,7 @@ function TrocasPage() {
                         <div className="mt-1 text-[11px] leading-4 text-muted-foreground">
                           <span className="font-medium text-foreground/70">Novo:</span>{" "}
                           {r.new_product_name || r.product_name}
+                          <ReplacementStockBadge row={r} />
                         </div>
                       )}
                       <div className="mt-1 text-xs font-bold text-foreground">
@@ -616,6 +628,7 @@ function TrocasPage() {
                   {tab === "cliente" && r.resolution_type !== "return" && (
                     <div className="mt-1 text-xs text-muted-foreground">
                       <b className="text-foreground/70">Novo:</b> {r.new_product_name || r.product_name}
+                      <ReplacementStockBadge row={r} />
                     </div>
                   )}
                 </div>
@@ -778,11 +791,17 @@ function TrocasPage() {
           await cancelLinkedOrderIfNeeded(updated);
           if (mode === "edit") setRows((p) => p.map((x) => x.id === updated.id ? mergeReturnRow(x, updated) : x));
           else setRows((p) => [updated, ...p]);
+          if (updated.replacement_stock_managed) retryAccess();
         }}
         initialType={tab}
       />
     </AppShell>
   );
+}
+
+function ReplacementStockBadge({ row }: { row: ReturnRow }) {
+  const qty = Number(row.replacement_stock_quantity ?? 0);
+  return qty > 0 ? <span className="mt-1 flex items-center gap-1 text-xs font-medium text-primary"><Package className="h-3 w-3" /> {qty} un. baixada{qty === 1 ? "" : "s"} do estoque</span> : !row.replacement_stock_managed ? <span className="mt-1 block text-xs text-muted-foreground">Troca antiga · sem baixa automática</span> : null;
 }
 
 function KPI({ label, value, hint, tone, neon }: { label: React.ReactNode; value: string; hint?: string; tone?: "warning" | "info" | "bad"; neon?: string }) {
@@ -834,7 +853,7 @@ function ReturnDialog({
 }: {
   open: boolean; setOpen: (v: boolean) => void;
   products: Product[]; orders: Order[];
-  onSaved: (r: ReturnRow, mode: "create" | "edit") => void;
+  onSaved: (r: ReturnRow, mode: "create" | "edit") => void | Promise<void>;
   initialType: "cliente" | "fornecedor";
   editing: ReturnRow | null;
 }) {
@@ -843,9 +862,16 @@ function ReturnDialog({
   const [mode, setMode] = useState<"search" | "manual">("manual");
   const [form, setForm] = useState<FormState>(emptyForm(initialType));
   const [saving, setSaving] = useState(false);
+  const [enableLegacyStock, setEnableLegacyStock] = useState(false);
+  const managed = !editing || editing.replacement_stock_managed === true || enableLegacyStock;
+  const exchange = form.type === "cliente" && form.resolution_type !== "return";
+  const legacyPending = !!editing && !editing.replacement_stock_managed && editing.status !== "resolvido" && editing.courier_status !== "completed";
+  const replacementId = form.resolution_type === "exchange_same" ? form.product_id : form.new_product_id;
+  const replacement = products.find(p => p.id === replacementId);
 
   useEffect(() => {
     if (!open) return;
+    setEnableLegacyStock(false);
     if (editing) {
       setMode(editing.order_id ? "search" : "manual");
       setForm({
@@ -854,7 +880,7 @@ function ReturnDialog({
         customer_phone: editing.customer_phone ?? "",
         product_id: editing.product_id ?? "",
         product_name: editing.product_name ?? "",
-        new_product_id: editing.new_product_id ?? "",
+        new_product_id: editing.resolution_type === "exchange_other" && !editing.replacement_stock_managed && editing.new_product_id === editing.product_id ? "" : editing.new_product_id ?? "",
         new_product_name: editing.new_product_name ?? "",
         resolution_type: editing.resolution_type ?? (editing.new_product_name ? "exchange_other" : "return"),
         quantity: Number(editing.quantity) || 1,
@@ -883,6 +909,9 @@ function ReturnDialog({
     if (form.type === "cliente" && form.resolution_type === "exchange_other" && !form.new_product_name.trim()) {
       return toast.error("Escolha qual produto será entregue na troca.");
     }
+    if (!Number.isInteger(form.quantity) || form.quantity < 1) return toast.error("Informe uma quantidade inteira maior que zero.");
+    if (exchange && managed && !replacementId) return toast.error("Selecione o produto que será entregue no cadastro de estoque.");
+    if (exchange && managed && form.resolution_type === "exchange_other" && replacementId === form.product_id) return toast.error("Selecione outro produto ou escolha a troca pelo mesmo produto.");
     if (!form.reason.trim()) return toast.error("Informe o motivo");
     if (!form.status) return toast.error("Selecione o status");
 
@@ -894,14 +923,15 @@ function ReturnDialog({
         customer_phone: form.customer_phone.trim() || null,
         product_id: form.product_id || null,
         product_name: form.product_name.trim(),
-        new_product_id: form.resolution_type === "return" ? null : (form.new_product_id || form.product_id || null),
+        new_product_id: !exchange ? null : (replacementId || null),
         new_product_name:
-          form.resolution_type === "return"
+          !exchange
             ? null
             : form.resolution_type === "exchange_same"
               ? form.product_name.trim()
               : (form.new_product_name.trim() || null),
         resolution_type: form.type === "cliente" ? form.resolution_type : "return",
+        replacement_stock_managed: managed,
         quantity: form.quantity,
         reason: form.reason.trim(),
         status: form.status,
@@ -916,14 +946,14 @@ function ReturnDialog({
       if (editing) {
         const { data, error } = await (supabase.from("returns" as any) as any).update(payload).eq("id", editing.id).select().single();
         if (error) throw error;
-        onSaved(data as ReturnRow, "edit");
+        await onSaved(data as ReturnRow, "edit");
         toast.success("Registro atualizado");
       } else {
         const { data, error } = await (supabase.from("returns" as any) as any)
           .insert({ ...payload, user_id: user.id }).select().single();
         if (error) throw error;
-        onSaved(data as ReturnRow, "create");
-        toast.success("Troca registrada");
+        await onSaved(data as ReturnRow, "create");
+        toast.success(Number(data.replacement_stock_quantity) > 0 ? "Troca registrada e produto descontado do estoque" : "Registro salvo");
       }
       setOpen(false);
     } catch (e: any) {
@@ -1014,6 +1044,24 @@ function ReturnDialog({
           <ManualSection form={form} setForm={setForm} products={products} />
         )}
 
+        {exchange && <div className="grid gap-2 mt-3 rounded-xl border border-primary/25 bg-primary/5 p-3">
+          {form.resolution_type === "exchange_other" && <Field label="Produto que será entregue ao cliente">
+            <Select value={form.new_product_id || "__none__"} onValueChange={(id) => {
+              const p=products.find(x=>x.id===id);
+              setForm({...form,new_product_id:p?.id ?? "",new_product_name:p?.name ?? ""});
+            }}>
+              <SelectTrigger><SelectValue placeholder="Selecionar no estoque" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">Selecione o produto</SelectItem>
+                {products.map(p=><SelectItem key={p.id} value={p.id}>{p.name} · {p.stock} em estoque</SelectItem>)}
+              </SelectContent>
+            </Select>
+            {!form.new_product_id && form.new_product_name && <span className="text-xs text-muted-foreground">Produto anteriormente informado: {form.new_product_name}</span>}
+          </Field>}
+          {replacement && <p className="text-xs text-muted-foreground">Disponível no estoque: <b>{replacement.stock} un.</b></p>}
+          {legacyPending && <label className="flex items-start gap-2 text-xs text-foreground"><input type="checkbox" className="mt-0.5 accent-primary" checked={enableLegacyStock} onChange={e=>setEnableLegacyStock(e.target.checked)} /> <span>Descontar esta troca antiga do estoque (marque somente se ainda não fez a baixa manualmente).</span></label>}
+          {managed ? <p className="flex items-start gap-2 text-xs text-primary"><Package className="h-4 w-4 shrink-0" /><span>{Number(editing?.replacement_stock_quantity ?? 0) > 0 ? "O produto já possui baixa de estoque. Alterações permitidas ajustam somente a diferença." : `${form.quantity} unidade(s) do produto substituto serão descontadas ao salvar.`} O produto devolvido não volta ao estoque automaticamente.</span></p> : <p className="text-xs text-muted-foreground">Esta troca é anterior à baixa automática; o estoque será preservado.</p>}
+        </div>}
         <div className="grid gap-3 pt-2 border-t border-border mt-3">
           <div className="grid grid-cols-2 gap-3">
             <Field label="Data da troca">
@@ -1209,28 +1257,6 @@ function OrderSearchSection({
         </div>
       )}
 
-      {selectedOrder && form.type === "cliente" && form.resolution_type === "exchange_other" && (
-        <Field label="Produto que será entregue ao cliente">
-          <Select
-            value={form.new_product_id || "__none__"}
-            onValueChange={(v) => {
-              if (v === "__none__") {
-                setForm({ ...form, new_product_id: "", new_product_name: "" });
-                return;
-              }
-              const p = products.find((x) => x.id === v);
-              setForm({ ...form, new_product_id: v, new_product_name: p?.name ?? "" });
-            }}
-          >
-            <SelectTrigger><SelectValue placeholder="Escolha o novo produto" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__none__">Selecione...</SelectItem>
-              {products.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </Field>
-      )}
-
       {selectedOrder && form.type === "cliente" && form.resolution_type === "exchange_same" && (
         <div className="rounded-lg border border-blue-500/25 bg-blue-500/10 px-3 py-2 text-xs text-blue-500">
           <b>Entregar na troca:</b> {form.quantity}x {form.product_name}
@@ -1281,11 +1307,6 @@ function ManualSection({
       <Field label="Nome do produto">
         <Input value={form.product_name} onChange={(e) => setForm({ ...form, product_name: e.target.value })} />
       </Field>
-      {form.type === "cliente" && form.resolution_type === "exchange_other" && (
-        <Field label="Novo produto (em troca)">
-          <Input value={form.new_product_name} onChange={(e) => setForm({ ...form, new_product_name: e.target.value })} placeholder="Produto que será entregue" />
-        </Field>
-      )}
       {form.type === "cliente" && form.resolution_type === "exchange_same" && (
         <div className="rounded-lg border border-blue-500/25 bg-blue-500/10 px-3 py-2 text-xs text-blue-500">
           O motoboy irá recolher e entregar o mesmo produto: <b>{form.product_name || "selecione o produto"}</b>.
