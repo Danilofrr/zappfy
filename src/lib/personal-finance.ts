@@ -1,4 +1,5 @@
-export type PersonalSection = "visao-geral" | "lancamentos" | "despesas" | "receitas" | "cartoes";
+export const PERSONAL_SECTIONS = ["visao-geral","resumo","lancamentos","despesas","contas-a-pagar","gastos-fixos","gastos-variaveis","parcelamentos","cartoes","receitas","cofrinhos","bancos","baixas-parciais","extrato","investimentos","patrimonio"] as const;
+export type PersonalSection = typeof PERSONAL_SECTIONS[number];
 export type PersonalKind = "income" | "expense";
 export type PersonalStatus = "pending" | "settled";
 export type PersonalExpenseType = "fixed" | "variable";
@@ -20,11 +21,14 @@ export interface PersonalTransaction {
   settled_date: string | null;
   card_id: string | null;
   created_at: string;
+  paid_amount?: number;
+  installment_group_id?: string | null;
+  installment_number?: number | null;
+  installment_count?: number | null;
 }
 
 export function personalSection(value: unknown): PersonalSection {
-  return value === "lancamentos" || value === "despesas" || value === "receitas" || value === "cartoes"
-    ? value : "visao-geral";
+  return typeof value === "string" && (PERSONAL_SECTIONS as readonly string[]).includes(value) ? value as PersonalSection : "visao-geral";
 }
 
 export function localDate(date = new Date()) {
@@ -53,6 +57,15 @@ export function formatPersonalDate(date: string) {
   return d + "/" + m + "/" + y;
 }
 
+export const cents = (value: number) => Math.round(Number(value) * 100);
+
+export function paidAmount(row: PersonalTransaction) {
+  return Math.max(0, Math.min(cents(row.amount), cents(row.paid_amount ?? (row.status === "settled" ? row.amount : 0)))) / 100;
+}
+export function outstandingAmount(row: PersonalTransaction) {
+  return Math.max(0, cents(row.amount) - cents(paidAmount(row))) / 100;
+}
+
 export function calculatePersonalMonth(rows: PersonalTransaction[], month: string) {
   const { start, end } = personalMonthRange(month);
   const monthRows = rows.filter((row) => row.due_date >= start && row.due_date < end);
@@ -61,12 +74,14 @@ export function calculatePersonalMonth(rows: PersonalTransaction[], month: strin
   // Calculate in cents rather than accumulating binary floating-point currency.
   for (const row of monthRows) {
     const cents = Math.round(Number(row.amount) * 100);
+    const settledCents = Math.round(paidAmount(row) * 100);
+    const pendingCents = cents - settledCents;
     if (row.kind === "income") {
-      if (row.status === "settled") received += cents;
-      else pendingIncome += cents;
+      received += settledCents;
+      pendingIncome += pendingCents;
     } else {
-      if (row.status === "settled") paid += cents;
-      else pendingExpenses += cents;
+      paid += settledCents;
+      pendingExpenses += pendingCents;
       if (row.expense_type === "fixed") fixed += cents;
       else variable += cents;
       categories.set(row.category, (categories.get(row.category) ?? 0) + cents);
@@ -86,7 +101,90 @@ export function personalCardTotal(rows: PersonalTransaction[], cardId: string) {
   for (const row of rows) {
     if (row.kind !== "expense" || row.card_id !== cardId) continue;
     const cents = Math.round(Number(row.amount) * 100);
-    if (row.status === "settled") settled += cents; else pending += cents;
+    const paidCents = Math.round(paidAmount(row) * 100);
+    settled += paidCents; pending += cents - paidCents;
   }
   return { settled: settled / 100, pending: pending / 100, total: (settled + pending) / 100 };
+}
+
+export interface PersonalPayment {
+  id: string; transaction_id: string; amount: number; payment_date: string; bank_id: string | null; created_at: string;
+}
+export type PersonalAccountKind = "bank" | "jar" | "investment" | "asset" | "liability";
+export interface PersonalAccount {
+  id: string; kind: PersonalAccountKind; name: string; opening_amount: number;
+  target_amount: number | null; current_value: number | null; notes: string;
+}
+export interface PersonalMovement {
+  id: string; from_account_id: string | null; to_account_id: string | null; amount: number;
+  movement_date: string; description: string; created_at: string;
+}
+export function withPaidAmounts(rows: PersonalTransaction[], payments: PersonalPayment[]) {
+  const totals = new Map<string,number>();
+  for (const p of payments) totals.set(p.transaction_id, (totals.get(p.transaction_id) ?? 0) + cents(p.amount));
+  return rows.map(row => ({...row, paid_amount: (totals.get(row.id) ?? 0) / 100}));
+}
+
+export function splitInstallments(total: number, count: number, firstDate: string) {
+  const totalCents = cents(total);
+  if (!Number.isInteger(count) || count < 2 || count > 120 || !Number.isFinite(total) || totalCents < count || !/^\d{4}-\d{2}-\d{2}$/.test(firstDate)) throw new Error("Informe um total e número de parcelas válidos.");
+  const [year,month,day] = firstDate.split("-").map(Number);
+  const initial = new Date(year, month-1, day);
+  if (localDate(initial) !== firstDate) throw new Error("Data inválida.");
+  const base = Math.floor(totalCents / count);
+  const remainder = totalCents % count;
+  return Array.from({length:count}, (_,i) => {
+    const first = new Date(year,month-1+i,1);
+    const lastDay = new Date(first.getFullYear(),first.getMonth()+1,0).getDate();
+    first.setDate(Math.min(day,lastDay));
+    return {number:i+1, amount:(base+(i<remainder?1:0))/100, due_date:localDate(first)};
+  });
+}
+
+export function accountBalances(accounts: PersonalAccount[], rows: PersonalTransaction[], payments: PersonalPayment[], movements: PersonalMovement[]) {
+  const results = new Map(accounts.map(a => [a.id,cents(a.opening_amount)]));
+  const directions = new Map(rows.map(r => [r.id,r.kind]));
+  for (const p of payments) {
+    const direction = directions.get(p.transaction_id);
+    if (p.bank_id && results.has(p.bank_id) && direction) results.set(p.bank_id, results.get(p.bank_id)! + cents(p.amount)*(direction==="income"?1:-1));
+  }
+  for (const m of movements) {
+    if (m.from_account_id && results.has(m.from_account_id)) results.set(m.from_account_id,results.get(m.from_account_id)!-cents(m.amount));
+    if (m.to_account_id && results.has(m.to_account_id)) results.set(m.to_account_id,results.get(m.to_account_id)!+cents(m.amount));
+  }
+  return new Map(Array.from(results,([id,value])=>[id,value/100]));
+}
+
+export function personalNetWorth(accounts: PersonalAccount[], balances: Map<string,number>) {
+  const totals = {bank:0,jar:0,investment:0,asset:0,liability:0};
+  for (const a of accounts) {
+    const balance=balances.get(a.id)??Number(a.opening_amount);
+    totals[a.kind]+=cents(a.kind==="investment"||a.kind==="asset"||a.kind==="liability" ? a.current_value??balance : balance);
+  }
+  const assets=totals.bank+totals.jar+totals.investment+totals.asset;
+  return { bank:totals.bank/100,jar:totals.jar/100,investment:totals.investment/100,asset:totals.asset/100,liability:totals.liability/100,assets:assets/100,net:(assets-totals.liability)/100 };
+}
+
+export type PersonalStatementRow = { id:string; date:string; label:string; account:string; signed:number; amount:number; kind:"income"|"expense"|"transfer"|"adjustment" };
+export function personalStatement(rows: PersonalTransaction[], payments: PersonalPayment[], accounts: PersonalAccount[], moves: PersonalMovement[], month: string, bankId?: string) {
+  const {start,end}=personalMonthRange(month);
+  const byId=new Map(rows.map(r=>[r.id,r]));
+  const names=new Map(accounts.map(a=>[a.id,a.name]));
+  const result:PersonalStatementRow[]=[];
+  const inMonth=(d:string)=>d>=start&&d<end;
+  for (const p of payments) {
+    if (!inMonth(p.payment_date)||(bankId&&p.bank_id!==bankId)) continue;
+    const r=byId.get(p.transaction_id);
+    if (!r) continue;
+    result.push({id:p.id,date:p.payment_date,label:r.description,account:p.bank_id?names.get(p.bank_id)??"Conta":"Sem conta vinculada",signed:Number(p.amount)*(r.kind==="income"?1:-1),amount:Number(p.amount),kind:r.kind});
+  }
+  for (const m of moves) {
+    if (!inMonth(m.movement_date)||(bankId&&m.from_account_id!==bankId&&m.to_account_id!==bankId)) continue;
+    const internal=!!m.from_account_id&&!!m.to_account_id;
+    const signed=bankId?(m.to_account_id===bankId?Number(m.amount):-Number(m.amount)):internal?0:m.to_account_id?Number(m.amount):-Number(m.amount);
+    const from=m.from_account_id?names.get(m.from_account_id)??"Conta":"Externo";
+    const to=m.to_account_id?names.get(m.to_account_id)??"Conta":"Externo";
+    result.push({id:m.id,date:m.movement_date,label:m.description,account:from+" → "+to,signed,amount:Number(m.amount),kind:internal?"transfer":"adjustment"});
+  }
+  return result.sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
 }

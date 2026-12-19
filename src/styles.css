@@ -430,10 +430,27 @@ img[alt="Comprovante"] + button:hover {
   scrollbar-color: rgb(255 255 255 / 0.65) transparent;
 }
 :root.light .zappfy-sidebar .zappfy-sidebar-plan {
-  background-color: #ffffff;
   border-radius: 0.5rem;
 }
+:root.light .zappfy-sidebar .zappfy-sidebar-plan > div,
+:root.light .zappfy-sidebar .zappfy-sidebar-store > button {
+  background: rgb(0 45 20 / 0.12);
+  border-color: rgb(255 255 255 / 0.33);
+  color: #ffffff;
+}
+:root.light .zappfy-sidebar .zappfy-sidebar-store > button:hover {
+  background: rgb(255 255 255 / 0.11);
+}
 :root.light .zappfy-sidebar .zappfy-sidebar-plan .text-primary,
+:root.light .zappfy-sidebar .zappfy-sidebar-plan .text-muted-foreground,
+:root.light .zappfy-sidebar .zappfy-sidebar-plan .text-foreground,
+:root.light .zappfy-sidebar .zappfy-sidebar-plan .text-green-500,
+:root.light .zappfy-sidebar .zappfy-sidebar-store .text-primary,
+:root.light .zappfy-sidebar .zappfy-sidebar-store .text-muted-foreground {
+  color: #ffffff;
+}
+:root.light .zappfy-sidebar .zappfy-sidebar-plan .text-red-500 { color: #ffe0e0; }
+:root.light .zappfy-sidebar .zappfy-sidebar-plan .text-amber-500 { color: #fff0bc; }
 :root.light .zappfy-sidebar .zappfy-sidebar-employee .text-primary {
   color: #006b30;
 }

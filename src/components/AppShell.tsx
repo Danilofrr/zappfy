@@ -32,6 +32,14 @@ import {
   Receipt,
   ArrowDownLeft,
   ArrowUpRight,
+  CalendarClock,
+  ListChecks,
+  Repeat2,
+  PiggyBank,
+  Landmark,
+  ChartNoAxesCombined,
+  LibraryBig,
+  Split,
 } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
@@ -87,11 +95,25 @@ const navGroups: NavGroup[] = [
 
 const personalGroups: NavGroup[] = [
   { label: "Finanças pessoais", items: [
-    { to: "/pessoal", section: "visao-geral", label: "Visão geral", icon: LayoutDashboard },
-    { to: "/pessoal", section: "lancamentos", label: "Lançamentos", icon: Receipt },
-    { to: "/pessoal", section: "despesas", label: "Despesas", icon: ArrowUpRight },
-    { to: "/pessoal", section: "receitas", label: "Receitas", icon: ArrowDownLeft },
+    { to: "/pessoal", section: "visao-geral", label: "Dashboard", icon: LayoutDashboard },
+    { to: "/pessoal", section: "resumo", label: "Resumo", icon: BarChart3 },
+    { to: "/pessoal", section: "contas-a-pagar", label: "Contas a pagar", icon: Wallet },
+    { to: "/pessoal", section: "gastos-fixos", label: "Gastos fixos", icon: Repeat2 },
+    { to: "/pessoal", section: "gastos-variaveis", label: "Gastos variáveis", icon: ListChecks },
+    { to: "/pessoal", section: "parcelamentos", label: "Parcelamentos", icon: CalendarClock },
     { to: "/pessoal", section: "cartoes", label: "Cartões de crédito", icon: CreditCard },
+    { to: "/pessoal", section: "receitas", label: "Recebimentos", icon: ArrowDownLeft },
+    { to: "/pessoal", section: "lancamentos", label: "Lançamentos", icon: Receipt },
+  ] },
+  { label: "Organização", items: [
+    { to: "/pessoal", section: "cofrinhos", label: "Cofrinhos", icon: PiggyBank },
+    { to: "/pessoal", section: "bancos", label: "Bancos", icon: Landmark },
+    { to: "/pessoal", section: "baixas-parciais", label: "Baixas parciais", icon: Split },
+    { to: "/pessoal", section: "extrato", label: "Extrato", icon: FileBarChart },
+  ] },
+  { label: "Patrimônio", items: [
+    { to: "/pessoal", section: "investimentos", label: "Investimentos", icon: ChartNoAxesCombined },
+    { to: "/pessoal", section: "patrimonio", label: "Patrimônio", icon: LibraryBig },
   ] },
 ];
 
@@ -137,7 +159,7 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
     return permission === null || hasPermission(permission);
   };
 
-  const primaryMobile: NavItem[] = personal ? (canUsePersonal ? personalGroups[0].items.filter((item) => item.section !== "lancamentos").map((item) => item.section === "cartoes" ? {...item, label: "Cartões"} : item) : []) : [
+  const primaryMobile: NavItem[] = personal ? (canUsePersonal ? personalGroups[0].items.filter((item) => ["visao-geral","contas-a-pagar","cartoes","receitas"].includes(item.section ?? "")).map((item) => item.section === "cartoes" ? {...item, label: "Cartões"} : item.section === "contas-a-pagar" ? {...item,label:"Contas"} : item.section === "receitas" ? {...item,label:"Receber"} : item) : []) : [
     { to: "/", label: "Dashboard", icon: LayoutDashboard },
     { to: "/pedidos", label: "Pedidos", icon: ShoppingCart },
     { to: "/produtos", label: "Estoque", icon: Boxes },
@@ -246,7 +268,7 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
 
             <div className="shrink-0 border-t border-sidebar-border p-3 space-y-2">
               {!personal && access?.isOwner === true && <div className="zappfy-sidebar-plan"><SubscriptionStatusCard variant="sidebar" /></div>}
-              {!personal && <StoreSwitcher />}
+              {!personal && <div className="zappfy-sidebar-store"><StoreSwitcher /></div>}
               {personal && <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground"><UserRound className="h-4 w-4 text-primary" /> Conta pessoal</div>}
               {access?.isOwner === false ? (
                 <div className="zappfy-sidebar-employee rounded-xl border border-primary/20 bg-gradient-to-br from-primary/10 to-transparent p-2.5">
