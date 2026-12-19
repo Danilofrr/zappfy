@@ -4,6 +4,9 @@ on:
   push:
     paths:
       - "src/lib/store.tsx"
+      - "src/lib/store-access.ts"
+      - "src/components/AppShell.tsx"
+      - "tests/store-access.test.ts"
       - "src/lib/returns-date-filter.ts"
       - "tests/returns-date-filter.test.ts"
       - "src/routes/_authenticated/index.tsx"
@@ -29,6 +32,8 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Verify return sorting and date filters
         run: bun test tests/returns-date-filter.test.ts
+      - name: Verify store permissions and recovery
+        run: bun test tests/store-access.test.ts
       - name: Build application
         run: bun run build
       - name: Check TypeScript in changed Dashboard and Orders files
@@ -36,7 +41,7 @@ jobs:
         run: |
           set -euo pipefail
           bunx tsc --noEmit > /tmp/zappfy-tsc.txt 2>&1 || true
-          if grep -E '^src/(lib/(store|returns-date-filter)|routes/_authenticated/(index|trocas|pedidos|route))\.(ts|tsx)\(' /tmp/zappfy-tsc.txt; then
+          if grep -E '^src/(lib/(store|store-access|returns-date-filter)|components/AppShell|routes/_authenticated/(index|trocas|pedidos|route))\.(ts|tsx)\(' /tmp/zappfy-tsc.txt; then
             echo "TypeScript error in Dashboard or Trocas" >&2
             exit 1
           fi

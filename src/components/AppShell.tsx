@@ -81,7 +81,7 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [open, setOpen] = useState(false);
 
-  const { state, signOut, user, access, hasPermission } = useStore();
+  const { state, signOut, user, access, accessStatus, refreshAccess, hasPermission } = useStore();
   const { sidebarLogo } = usePlatformLogo();
   const employeeName =
     (user?.user_metadata?.full_name as string | undefined)?.trim() ||
@@ -107,6 +107,8 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
     if (permission === "owner") return false;
     return permission === null || hasPermission(permission);
   };
+
+  const hasVisibleNav = navGroups.some((group) => group.items.some((item) => canSeeNavItem(item.to)));
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -161,6 +163,23 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
             </div>
 
             <nav className="flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-4">
+              {!hasVisibleNav && (
+                <div className="rounded-lg border border-sidebar-border p-3 space-y-2" role="status">
+                  <p className="text-sm text-sidebar-foreground/80">
+                    {accessStatus === "loading" ? "Carregando módulos..."
+                      : accessStatus === "retrying" ? "Conexão instável. Tentando recuperar o menu..."
+                      : "Nenhum módulo liberado para esta loja."}
+                  </p>
+                  {accessStatus !== "loading" && (
+                    <button type="button" onClick={() => void refreshAccess()} className="text-xs font-medium text-primary hover:underline">
+                      Tentar novamente
+                    </button>
+                  )}
+                </div>
+              )}
+              {hasVisibleNav && accessStatus === "retrying" && (
+                <p role="status" className="px-3 text-xs text-sidebar-foreground/60">Reconectando à loja...</p>
+              )}
               {navGroups.map((group) => {
                 const visibleItems = group.items.filter((item) => canSeeNavItem(item.to));
                 if (visibleItems.length === 0) return null;
