@@ -4,6 +4,7 @@ import { useStore, type Order, type OrderItem, type Product } from "@/lib/store"
 import { useActiveStore } from "@/lib/active-store";
 import { supabase } from "@/integrations/supabase/client";
 import { brl, fmtDate } from "@/lib/format";
+import { filterReturnsByDate, formatReturnDate, returnDateKey, returnDateRange, sortReturnsNewestFirst, type ReturnDatePreset } from "@/lib/returns-date-filter";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -14,8 +15,8 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { Plus, Trash2, AlertTriangle, Pencil, Search, User, Package, Loader2, Bike } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Plus, Trash2, AlertTriangle, Pencil, Search, User, Package, Loader2, Bike, MapPin, CalendarDays } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/trocas")({
@@ -34,6 +35,8 @@ type ReturnRow = {
   status: ReturnStatus;
   value_at_risk: number; product_price: number;
   return_date: string; order_date: string | null;
+  created_at: string;
+  linked_order?: { city: string | null; store_id: string | null } | null;
   order_id: string | null;
   notes: string; restocked: boolean;
   resolution_type: "return" | "exchange_same" | "exchange_other";
@@ -85,11 +88,31 @@ const resolutionMeta = {
   },
 } as const;
 
+const datePresets: { value: ReturnDatePreset; label: string }[] = [
+  { value: "all", label: "Todos" },
+  { value: "today", label: "Hoje" },
+  { value: "yesterday", label: "Ontem" },
+  { value: "last7", label: "7 dias" },
+  { value: "last30", label: "30 dias" },
+  { value: "month", label: "Este mês" },
+  { value: "custom", label: "Personalizado" },
+];
+
+const returnSelect = "*,linked_order:orders!returns_order_id_fkey(city,store_id)";
+
+// Keep the linked city when an update returns only the return row itself.
+function mergeReturnRow(previous: ReturnRow, next: ReturnRow): ReturnRow {
+  return { ...next, linked_order: next.linked_order ?? (previous.order_id === next.order_id ? previous.linked_order : null) };
+}
+
 function TrocasPage() {
-  const { state, user, updateProduct, updateOrderStatus } = useStore();
+  const { state, user, access, updateProduct, updateOrderStatus } = useStore();
   const { activeStoreId } = useActiveStore();
   const [rows, setRows] = useState<ReturnRow[]>([]);
   const [tab, setTab] = useState<"cliente" | "fornecedor">("cliente");
+  const [datePreset, setDatePreset] = useState<ReturnDatePreset>("all");
+  const [dateStart, setDateStart] = useState("");
+  const [dateEnd, setDateEnd] = useState("");
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<ReturnRow | null>(null);
   const [couriers, setCouriers] = useState<CourierOption[]>([]);
@@ -98,20 +121,31 @@ function TrocasPage() {
   const [dispatchCourierId, setDispatchCourierId] = useState("");
   const [dispatchDate, setDispatchDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [dispatchSaving, setDispatchSaving] = useState(false);
+  const loadSequence = useRef(0);
 
   async function load() {
     if (!user) return;
     const storeId = activeStoreId ?? user.id;
+    const seq = ++loadSequence.current;
+
+    const readReturns = (selection: string) => (supabase.from("returns" as any) as any)
+      .select(selection)
+      .or(`store_id.eq.${storeId},and(store_id.is.null,user_id.eq.${user.id})`)
+      .order("return_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false });
 
     const [returnsRes, couriersRes, assignmentsRes] = await Promise.all([
-      (supabase.from("returns" as any) as any)
-        .select("*")
-        .or(`store_id.eq.${storeId},and(store_id.is.null,user_id.eq.${user.id})`)
-        .order("return_date", { ascending: false }),
+      (async () => {
+        // Uses the existing FK and RLS; if the join is unavailable, retain the normal list and use the authorized store snapshot.
+        const result = await readReturns(returnSelect);
+        return result.error ? await readReturns("*") : result;
+      })(),
       (supabase as any).rpc("list_couriers_for_store", { _store_id: storeId }),
       (supabase as any).rpc("list_return_delivery_assignments", { _store_id: storeId }),
     ]);
 
+    if (seq !== loadSequence.current) return;
     if (returnsRes.data) setRows(returnsRes.data as ReturnRow[]);
     if (Array.isArray(couriersRes.data)) setCouriers((couriersRes.data as CourierOption[]).filter((x) => x.active !== false));
 
@@ -123,7 +157,14 @@ function TrocasPage() {
       setAssignments(next);
     }
   }
-  useEffect(() => { void load(); /* eslint-disable-next-line */ }, [user?.id, activeStoreId]);
+  useEffect(() => {
+    setRows([]);
+    setCouriers([]);
+    setAssignments({});
+    void load();
+    return () => { loadSequence.current += 1; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, activeStoreId]);
 
   // Atualiza a aba de Trocas e Devoluções assim que o motoboy finalizar.
   // A gravação do status "resolvido" é feita no banco de dados, em uma
@@ -202,10 +243,24 @@ function TrocasPage() {
     [rows],
   );
 
-  const filtered = useMemo(() => rows.filter((r) => r.type === tab), [rows, tab]);
+  const periodRows = useMemo(() => {
+    const range = returnDateRange(datePreset, { start: dateStart, end: dateEnd });
+    return filterReturnsByDate(rows, range);
+  }, [rows, datePreset, dateStart, dateEnd]);
+  const filtered = useMemo(() => sortReturnsNewestFirst(periodRows.filter((r) => r.type === tab)), [periodRows, tab]);
+  const invalidRange = datePreset === "custom" && !!dateStart && !!dateEnd && dateStart > dateEnd;
+  const currentStoreId = activeStoreId ?? user?.id;
+  const orderCities = useMemo(() => new Map(
+    access?.storeId === currentStoreId ? state.orders.map((order) => [order.id, order.city] as const) : [],
+  ), [state.orders, access?.storeId, currentStoreId]);
+  function getCity(row: ReturnRow) {
+    if (!row.order_id) return "";
+    const linkedCity = row.linked_order?.store_id === currentStoreId ? row.linked_order?.city : null;
+    return (linkedCity || orderCities.get(row.order_id) || "").trim();
+  }
   const PAGE_SIZE = 30;
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  useEffect(() => { setVisibleCount(PAGE_SIZE); }, [tab]);
+  useEffect(() => { setVisibleCount(PAGE_SIZE); }, [tab, datePreset, dateStart, dateEnd]);
   const visibleRows = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount]);
   const hasMoreRows = filtered.length > visibleRows.length;
 
@@ -246,7 +301,7 @@ function TrocasPage() {
     let updated = data as ReturnRow;
     updated = await restockIfNeeded(updated);
     await cancelLinkedOrderIfNeeded(updated);
-    setRows((p) => p.map((x) => x.id === id ? updated : x));
+    setRows((p) => p.map((x) => x.id === id ? mergeReturnRow(x, updated) : x));
   }
   async function del(id: string) {
     if (!confirm("Excluir este registro?")) return;
@@ -320,37 +375,68 @@ function TrocasPage() {
         />
       </div>
 
-      <div className="flex gap-2 mb-4">
+      <div className="mb-4 rounded-2xl border border-border bg-card p-3 sm:p-4">
+        <div className="mb-3 flex items-center gap-2 text-sm font-medium">
+          <CalendarDays className="h-4 w-4 text-primary" /> Período da troca/devolução
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {datePresets.map((preset) => (
+            <Button key={preset.value} type="button" size="sm"
+              variant={datePreset === preset.value ? "default" : "outline"}
+              aria-pressed={datePreset === preset.value}
+              onClick={() => setDatePreset(preset.value)}>
+              {preset.label}
+            </Button>
+          ))}
+        </div>
+        {datePreset === "custom" && (
+          <div className="mt-3 flex flex-wrap items-end gap-3">
+            <div className="min-w-0 flex-1 sm:flex-none">
+              <Label htmlFor="return-date-start" className="mb-1 block text-xs text-muted-foreground">Data inicial</Label>
+              <Input id="return-date-start" type="date" value={dateStart} max={dateEnd || undefined} onChange={(event) => setDateStart(event.target.value)} />
+            </div>
+            <div className="min-w-0 flex-1 sm:flex-none">
+              <Label htmlFor="return-date-end" className="mb-1 block text-xs text-muted-foreground">Data final</Label>
+              <Input id="return-date-end" type="date" value={dateEnd} min={dateStart || undefined} onChange={(event) => setDateEnd(event.target.value)} />
+            </div>
+            <Button size="sm" type="button" variant="ghost" onClick={() => { setDateStart(""); setDateEnd(""); setDatePreset("all"); }}>Limpar filtro</Button>
+            {invalidRange && <p className="w-full text-xs text-destructive" role="alert">A data inicial não pode ser posterior à data final.</p>}
+          </div>
+        )}
+      </div>
+
+      <div className="mb-4 flex flex-wrap items-center gap-2">
         <Button variant={tab === "cliente" ? "default" : "outline"} size="sm" onClick={() => setTab("cliente")}>
-          Trocas de Clientes ({rows.filter((r) => r.type === "cliente").length})
+          Trocas de Clientes ({periodRows.filter((r) => r.type === "cliente").length})
         </Button>
         <Button variant={tab === "fornecedor" ? "default" : "outline"} size="sm" onClick={() => setTab("fornecedor")}>
-          Devoluções ao Fornecedor ({rows.filter((r) => r.type === "fornecedor").length})
+          Devoluções ao Fornecedor ({periodRows.filter((r) => r.type === "fornecedor").length})
         </Button>
+        <span className="ml-auto text-xs text-muted-foreground">Mais recentes primeiro</span>
       </div>
 
       <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-elegant">
-        {/* Desktop: layout compacto, sem rolagem horizontal */}
-        <div className="hidden xl:block">
-          <table className="w-full table-fixed text-sm">
+        {/* Reserve a fixed action column and use cards when the desktop table is too narrow. */}
+        <div className="hidden overflow-x-auto 2xl:block">
+          <table className="w-full min-w-[1040px] table-fixed text-sm">
             <colgroup>
               {tab === "cliente" ? (
                 <>
                   <col className="w-[15%]" />
-                  <col className="w-[20%]" />
-                  <col className="w-[15%]" />
-                  <col className="w-[12%]" />
-                  <col className="w-[16%]" />
+                  <col className="w-[19%]" />
                   <col className="w-[14%]" />
-                  <col className="w-[8%]" />
+                  <col className="w-[11%]" />
+                  <col className="w-[14%]" />
+                  <col />
+                  <col className="w-[156px]" />
                 </>
               ) : (
                 <>
                   <col className="w-[20%]" />
                   <col className="w-[28%]" />
                   <col className="w-[24%]" />
-                  <col className="w-[18%]" />
-                  <col className="w-[10%]" />
+                  <col />
+                  <col className="w-[116px]" />
                 </>
               )}
             </colgroup>
@@ -362,14 +448,14 @@ function TrocasPage() {
                 {tab === "cliente" && <th className="px-3 py-3 text-left">Motoboy</th>}
                 <th className="px-3 py-3 text-left">Motivo</th>
                 <th className="px-3 py-3 text-left">Status</th>
-                <th className="px-2 py-3 text-center">Ações</th>
+                <th className="px-4 py-3 text-center">Ações</th>
               </tr>
             </thead>
             <tbody>
               {filtered.length === 0 && (
                 <tr>
                   <td colSpan={tab === "cliente" ? 7 : 5} className="px-4 py-10 text-center text-muted-foreground">
-                    Nenhum registro ainda.
+                    {datePreset === "all" ? "Nenhum registro ainda." : "Nenhum registro encontrado neste período."}
                   </td>
                 </tr>
               )}
@@ -378,12 +464,19 @@ function TrocasPage() {
                 const st = statusList.find((s) => s.value === r.status)!;
                 const resolution = resolutionMeta[r.resolution_type || "return"];
                 const assignment = assignments[r.id];
+                const city = getCity(r);
 
                 return (
                   <tr key={r.id} className="border-t border-border align-middle transition hover:bg-secondary/30">
                     <td className="px-4 py-3">
                       <div className="font-semibold leading-5 break-words">{r.party_name || "—"}</div>
-                      <div className="mt-1 text-[11px] text-muted-foreground">{fmtDate(r.return_date)}</div>
+                      {tab === "cliente" && (
+                        <div className="mt-1 flex items-start gap-1 text-xs leading-4 text-muted-foreground">
+                          <MapPin className="mt-0.5 h-3 w-3 shrink-0 text-primary" />
+                          <span className="break-words min-w-0">{city || "Cidade não informada"}</span>
+                        </div>
+                      )}
+                      <div className="mt-1 text-[11px] text-muted-foreground">{formatReturnDate(r.return_date)}</div>
                     </td>
 
                     <td className="px-4 py-3">
@@ -451,8 +544,8 @@ function TrocasPage() {
                       </Select>
                     </td>
 
-                    <td className="px-2 py-3">
-                      <div className="flex items-center justify-center gap-1">
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-center gap-2">
                         {tab === "cliente" && (
                           <button
                             onClick={() => openDispatch(r)}
@@ -489,10 +582,10 @@ function TrocasPage() {
         </div>
 
         {/* Tablet/mobile: cards para nunca exigir barra horizontal */}
-        <div className="divide-y divide-border xl:hidden">
+        <div className="divide-y divide-border 2xl:hidden">
           {filtered.length === 0 && (
             <div className="px-4 py-10 text-center text-sm text-muted-foreground">
-              Nenhum registro ainda.
+              {datePreset === "all" ? "Nenhum registro ainda." : "Nenhum registro encontrado neste período."}
             </div>
           )}
 
@@ -500,13 +593,20 @@ function TrocasPage() {
             const st = statusList.find((s) => s.value === r.status)!;
             const resolution = resolutionMeta[r.resolution_type || "return"];
             const assignment = assignments[r.id];
+            const city = getCity(r);
 
             return (
               <div key={r.id} className="p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="font-bold leading-5">{r.party_name || "—"}</div>
-                    <div className="mt-0.5 text-[11px] text-muted-foreground">{fmtDate(r.return_date)}</div>
+                    {tab === "cliente" && (
+                      <div className="mt-1 flex items-start gap-1 text-xs leading-4 text-muted-foreground">
+                        <MapPin className="mt-0.5 h-3 w-3 shrink-0 text-primary" />
+                        <span className="break-words min-w-0">{city || "Cidade não informada"}</span>
+                      </div>
+                    )}
+                    <div className="mt-0.5 text-[11px] text-muted-foreground">{formatReturnDate(r.return_date)}</div>
                   </div>
                   <div className="shrink-0 text-sm font-black">{brl(Number(r.value_at_risk))}</div>
                 </div>
@@ -535,9 +635,9 @@ function TrocasPage() {
                   <span className="font-semibold text-foreground">Motivo:</span> {r.reason || "—"}
                 </div>
 
-                <div className="mt-3 flex items-center gap-2">
+                <div className="mt-3 flex flex-wrap items-center gap-3">
                   <Select value={r.status} onValueChange={(v) => updateStatus(r.id, v as any)}>
-                    <SelectTrigger className={`h-9 min-w-0 flex-1 border-0 px-3 text-xs ${st.color}`}>
+                    <SelectTrigger className={`h-9 min-w-[130px] flex-1 border-0 px-3 text-xs ${st.color}`}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -547,11 +647,13 @@ function TrocasPage() {
                     </SelectContent>
                   </Select>
 
-                  {tab === "cliente" && (
+                  <div className="ml-auto flex shrink-0 items-center gap-2">
+                    {tab === "cliente" && (
                     <button
                       onClick={() => openDispatch(r)}
                       className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-primary/30 bg-primary/10 text-primary"
                       title={assignments[r.id] ? "Alterar motoboy/data" : "Enviar para motoboy"}
+                      aria-label={assignments[r.id] ? "Alterar motoboy e data" : "Enviar para motoboy"}
                     >
                       <Bike className="h-4 w-4" />
                     </button>
@@ -560,6 +662,7 @@ function TrocasPage() {
                     onClick={() => { setEditing(r); setOpen(true); }}
                     className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-secondary/40 text-muted-foreground"
                     title="Editar"
+                    aria-label="Editar"
                   >
                     <Pencil className="h-4 w-4" />
                   </button>
@@ -567,9 +670,11 @@ function TrocasPage() {
                     onClick={() => del(r.id)}
                     className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-secondary/40 text-muted-foreground hover:text-destructive"
                     title="Excluir"
+                    aria-label="Excluir"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
+                  </div>
                 </div>
               </div>
             );
@@ -671,7 +776,7 @@ function TrocasPage() {
         onSaved={async (r, mode) => {
           const updated = await restockIfNeeded(r);
           await cancelLinkedOrderIfNeeded(updated);
-          if (mode === "edit") setRows((p) => p.map((x) => x.id === updated.id ? updated : x));
+          if (mode === "edit") setRows((p) => p.map((x) => x.id === updated.id ? mergeReturnRow(x, updated) : x));
           else setRows((p) => [updated, ...p]);
         }}
         initialType={tab}
@@ -715,14 +820,7 @@ type FormState = {
   notes: string;
 };
 
-const toDateInput = (iso?: string | null) => {
-  const d = iso ? new Date(iso) : new Date();
-  if (isNaN(d.getTime())) return new Date().toISOString().slice(0, 10);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-};
+const toDateInput = (iso?: string | null) => returnDateKey(iso || new Date().toISOString()) || returnDateKey(new Date().toISOString());
 
 const emptyForm = (type: "cliente" | "fornecedor"): FormState => ({
   type, party_name: "", customer_phone: "", product_id: "", product_name: "",
