@@ -367,3 +367,89 @@ img[alt="Comprovante"] + button:hover {
 .zappfy-workspace .personal-positive { color: var(--workspace-positive); }
 .zappfy-workspace .personal-negative { color: var(--workspace-danger); }
 .zappfy-workspace .personal-warning { color: var(--workspace-warning); }
+
+/* Green navigation on the light theme only. Keep the workspace content,
+   account popovers and dark mode on their existing theme tokens. */
+:root.light .zappfy-workspace .zappfy-sidebar {
+  --sidebar: #008337;
+  --sidebar-foreground: #ffffff;
+  --sidebar-accent: rgb(255 255 255 / 0.13);
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: rgb(255 255 255 / 0.25);
+  background-color: var(--sidebar);
+}
+:root.light .zappfy-sidebar .zappfy-brand > span,
+:root.light .zappfy-sidebar .zappfy-brand > span > span {
+  color: #ffffff;
+}
+:root.light .zappfy-sidebar .zappfy-brand img {
+  background: #ffffff;
+  border-radius: 0.6rem;
+  padding: 3px;
+}
+:root.light .zappfy-sidebar .zappfy-workspace-switch {
+  border-color: rgb(255 255 255 / 0.4);
+  background: rgb(255 255 255 / 0.06);
+}
+:root.light .zappfy-sidebar .zappfy-workspace-switch a {
+  color: #ffffff;
+}
+:root.light .zappfy-sidebar .zappfy-workspace-switch a:hover {
+  color: #ffffff;
+  background-color: rgb(255 255 255 / 0.14);
+}
+:root.light .zappfy-sidebar .zappfy-workspace-switch a[aria-current="page"] {
+  color: #006b30;
+  background-color: #ffffff;
+}
+:root.light .zappfy-sidebar .zappfy-sidebar-group,
+:root.light .zappfy-sidebar .zappfy-sidebar-loading,
+:root.light .zappfy-sidebar .zappfy-sidebar-email,
+:root.light .zappfy-sidebar .zappfy-sidebar-link {
+  color: #ffffff;
+}
+:root.light .zappfy-sidebar .zappfy-sidebar-link:not(.zappfy-active-nav):hover {
+  background-color: var(--sidebar-accent);
+  color: #ffffff;
+}
+:root.light .zappfy-sidebar .zappfy-sidebar-link.zappfy-active-nav {
+  background-color: #ffffff;
+  color: #006b30;
+  box-shadow: 0 2px 5px rgb(0 65 26 / 0.12);
+}
+:root.light .zappfy-sidebar .zappfy-active-nav::before {
+  background-color: #006b30;
+}
+:root.light .zappfy-sidebar .zappfy-sidebar-link:focus-visible,
+:root.light .zappfy-sidebar .zappfy-workspace-switch a:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+:root.light .zappfy-sidebar nav {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.65) transparent;
+}
+:root.light .zappfy-sidebar .zappfy-sidebar-plan {
+  background-color: #ffffff;
+  border-radius: 0.5rem;
+}
+:root.light .zappfy-sidebar .zappfy-sidebar-plan .text-primary,
+:root.light .zappfy-sidebar .zappfy-sidebar-employee .text-primary {
+  color: #006b30;
+}
+:root.light .zappfy-sidebar .zappfy-sidebar-employee {
+  background: #ffffff;
+  border-color: rgb(255 255 255 / 0.35);
+}
+:root.light .zappfy-sidebar .zappfy-sidebar-employee-name {
+  color: var(--foreground);
+}
+:root.light .zappfy-sidebar .zappfy-sidebar-signout {
+  color: #ffffff;
+  border-color: rgb(255 255 255 / 0.4);
+  background-color: rgb(255 255 255 / 0.07);
+}
+:root.light .zappfy-sidebar .zappfy-sidebar-signout:hover {
+  color: #ffffff;
+  background-color: rgb(255 255 255 / 0.16);
+}
