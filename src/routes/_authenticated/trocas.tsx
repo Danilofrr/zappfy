@@ -1127,6 +1127,7 @@ function OrderSearchSection({
   }, [query, orders]);
 
   const selectedOrder = form.order_id ? orders.find((o) => o.id === form.order_id) : null;
+  const purchasedQuantity = (selectedOrder?.items ?? []).filter(item => form.product_id ? item.productId === form.product_id : item.name === form.product_name).reduce((sum,item)=>sum+Number(item.qty || 0),0) || form.quantity;
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   function pickOrder(o: Order, item: OrderItem) {
@@ -1253,6 +1254,15 @@ function OrderSearchSection({
           <div className="mt-2 text-xs bg-background/60 rounded px-2 py-1.5 flex items-center justify-between">
             <span className="flex items-center gap-1.5"><Package className="h-3 w-3 text-emerald-400" /> {form.quantity}x {form.product_name}</span>
             <span className="font-medium">{brl(form.product_price)}</span>
+          </div>
+          <div className="mt-3">
+            <Field label="Quantidade a trocar/devolver">
+              <Input type="number" min={1} max={purchasedQuantity} step={1} value={form.quantity} onChange={e=>{
+                const quantity = Math.max(1,Math.min(purchasedQuantity,Math.trunc(Number(e.target.value)||1)));
+                setForm({...form,quantity,value_at_risk:form.product_price*quantity});
+              }} />
+              <span className="text-xs text-muted-foreground">Até {purchasedQuantity} un. deste produto no pedido.</span>
+            </Field>
           </div>
         </div>
       )}
