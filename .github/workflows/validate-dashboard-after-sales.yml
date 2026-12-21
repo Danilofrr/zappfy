@@ -17,6 +17,7 @@ on:
       - "src/routes/_authenticated/personalizar-checkout.tsx"
       - "tests/business-segments.test.ts"
       - "supabase/migrations/*business_segments*"
+      - "supabase/migrations/*delivery_tracking_store_isolation*"
       - "src/lib/delivery-route-planner.ts"
       - "src/lib/automatic-route-planner.ts"
       - "src/lib/brazil-municipalities.ts"
