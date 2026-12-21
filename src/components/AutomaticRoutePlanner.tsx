@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
-import { Bike, CalendarDays, CheckCircle2, ChevronDown, MapPin, Package, Route as RouteIcon, Sparkles, Users } from "lucide-react";
+import { ArrowDown, ArrowUp, Bike, CalendarDays, CheckCircle2, ChevronDown, MapPin, Package, Route as RouteIcon, Sparkles, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { addressText, mapsStopUrl, type RouteStop } from "@/lib/delivery-route-planner";
-import { balancedCounts, buildAutomaticRoutes, chooseOrders, MAX_AUTO_COURIERS, MAX_AUTO_ORDERS, type AutomaticRoute, type DateRange } from "@/lib/automatic-route-planner";
+import { assignCourierSlot, balancedCounts, buildAutomaticRoutes, chooseOrders, MAX_AUTO_COURIERS, MAX_AUTO_ORDERS, type AutomaticRoute, type DateRange } from "@/lib/automatic-route-planner";
 
 type Courier = {id:string;name:string;active:boolean;is_online:boolean};
 type Props = {
@@ -41,14 +41,26 @@ export function AutomaticRoutePlanner({storeId,day,today,range,pending,couriers,
   const canGenerate=!loading&&!saving&&day>=today&&!!day&&range.from<=range.to&&total>=1&&total<=pending.length&&total<=MAX_AUTO_ORDERS
     &&Number.isInteger(total)&&n>=1&&chosenIds.length===n&&capacities.length===n&&sum===total
     &&capacities.every(k=>Number.isInteger(k)&&k>=1&&k<=100);
-  const signature=JSON.stringify([storeId,day,range.from,range.to,chosenIds,capacities,selectedOrders.map(s=>[s.id,s.date,s.address,s.city,s.district,s.latitude,s.longitude])]);
+  const signatureFor=(ids:readonly string[])=>JSON.stringify([storeId,day,range.from,range.to,ids,capacities,selectedOrders.map(s=>[s.id,s.date,s.address,s.city,s.district,s.latitude,s.longitude])]);
+  const signature=signatureFor(chosenIds);
   const stale=!!generated&&generated.signature!==signature;
   const generatedOrders=generated?.routes.reduce((count,r)=>count+r.stops.length,0)??0;
   const generatedUnknown=generated?.routes.reduce((count,r)=>count+r.unknownCount,0)??0;
   const generatedIncomplete=generated?.routes.flatMap(r=>r.stops).filter(s=>!s.city||!s.address).length??0;
 
   function updateDriver(index:number,id:string) {
-    const ids=[...chosenIds];ids[index]=id;setChosen(ids);
+    if (saving || !availableDrivers.some(c=>c.id===id)) return;
+    const ids=assignCourierSlot(chosenIds,index,id);
+    setChosen(ids);
+    // A driver-only change does not require recalculating the route geography.
+    // Retain the route slots/capacities and update the preview's recipients.
+    setGenerated(previous=>previous?.signature===signature
+      ? {...previous,signature:signatureFor(ids),courierIds:[...ids]}
+      : previous);
+  }
+  function moveDriver(index:number,delta:number) {
+    const target=index+delta;
+    if(target>=0&&target<chosenIds.length) updateDriver(target,chosenIds[index]);
   }
   function generate() {
     if(!canGenerate) return;
@@ -111,10 +123,15 @@ export function AutomaticRoutePlanner({storeId,day,today,range,pending,couriers,
         <div className="min-w-0 space-y-3">
           <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">Motoboys selecionados</h3><span className="text-xs font-medium text-muted-foreground">{sum||0} / {Math.max(0,total||0)} pedidos</span></div>
           {!availableDrivers.length&&<p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">Cadastre um motoboy ativo na aba Motoboys.</p>}
-          {chosenIds.map((id,index)=><div className="flex items-end gap-3 rounded-xl border bg-background/40 p-3" key={index}>
+          {chosenIds.length>1&&<p className="text-xs text-muted-foreground">Use as setas ou escolha outro motoboy no campo para trocar as posições. A quantidade de pedidos permanece na posição da rota.</p>}
+          {chosenIds.map((id,index)=><div className="flex items-end gap-2 rounded-xl border bg-background/40 p-3 sm:gap-3" key={index}>
             <span className="hidden rounded-lg bg-primary/10 p-2.5 text-primary sm:inline-flex"><Bike className="h-4 w-4"/></span>
+            {chosenIds.length>1&&<div className="flex shrink-0 flex-col gap-1 self-center" aria-label={"Mover entregador "+(index+1)}>
+              <Button type="button" variant="outline" size="icon" className="h-8 w-8" disabled={saving||index===0} onClick={()=>moveDriver(index,-1)} aria-label={"Subir "+(availableDrivers.find(c=>c.id===id)?.name||"entregador")} title="Subir posição"><ArrowUp className="h-4 w-4"/></Button>
+              <Button type="button" variant="outline" size="icon" className="h-8 w-8" disabled={saving||index===chosenIds.length-1} onClick={()=>moveDriver(index,1)} aria-label={"Descer "+(availableDrivers.find(c=>c.id===id)?.name||"entregador")} title="Descer posição"><ArrowDown className="h-4 w-4"/></Button>
+            </div>}
             <label className="min-w-0 flex-1 space-y-1 text-xs font-medium text-muted-foreground">Entregador {index+1}<select className={selectClass} value={id} onChange={e=>updateDriver(index,e.target.value)} disabled={saving}>
-              {availableDrivers.map(c=><option key={c.id} value={c.id} disabled={c.id!==id&&chosenIds.includes(c.id)}>{c.name}</option>)}
+              {availableDrivers.map(c=><option key={c.id} value={c.id}>{c.name}{c.id!==id&&chosenIds.includes(c.id)?" · trocar com "+(chosenIds.indexOf(c.id)+1):""}</option>)}
             </select></label>
             {division==="custom"?<label className="w-24 shrink-0 space-y-1 text-xs font-medium text-muted-foreground">Pedidos<Input type="number" min={1} max={100} step={1} value={custom[index]??String(base[index]??0)} disabled={saving} onChange={e=>setCustom(old=>{const next=chosenIds.map((_,i)=>old[i]??String(base[i]??0));next[index]=e.target.value;return next;})}/></label>:<div className="w-20 shrink-0 rounded-lg bg-primary/10 px-2 py-1.5 text-center text-primary"><p className="text-lg font-bold tabular-nums">{base[index]??"—"}</p><p className="text-[10px] font-medium">pedidos</p></div>}
           </div>)}
