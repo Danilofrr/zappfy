@@ -247,15 +247,15 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
         `*Entrega (${shipping.label}):* ${brl(shipping.price)}\n` +
         (form.payment === "cartao" && cardFeeValue > 0 && !cardFeeAbsorbed ? `*Taxa cartão (${cardFeePct.toFixed(2)}%):* ${brl(cardFeeValue)}\n` : "") +
         `*Total:* ${brl(total)}\n` +
-        (form.payment === "cartao" ? `*Parcelamento:* ${cardBrand} — ${cardInstallments}x de ${brl(installmentValue)}\n` : "") +
+        (!delivery && form.payment === "cartao" ? `*Parcelamento:* ${cardBrand} — ${cardInstallments}x de ${brl(installmentValue)}\n` : "") +
         `\n*Nome:* ${form.customer}\n` +
         `*WhatsApp:* ${form.phone}\n` +
         (form.cpf ? `*CPF:* ${form.cpf}\n` : "") +
         (form.email ? `*E-mail:* ${form.email}\n` : "") +
         (form.cep ? `*CEP:* ${form.cep}\n` : "") +
-        `*Endereço:* ${form.address}${form.district ? `, ${form.district}` : ""}${form.city ? ` - ${form.city}` : ""}\n` +
+        (isPickup ? `*Retirada:* ${settings.address||pickupAddress}\n` : `*Endereço:* ${form.address}${form.district ? `, ${form.district}` : ""}${form.city ? ` - ${form.city}` : ""}\n`) +
         (form.reference ? `*Ponto de referência:* ${form.reference}\n` : "") +
-        `*Forma de pagamento:* ${form.payment === "pix" ? "PIX" : form.payment === "cartao" ? (delivery?"Cartão na entrega":`Cartão ${cardBrand} ${cardInstallments}x`) : form.payment === "debito" ? "Cartão de Débito" : "Dinheiro"}` +
+        `*Forma de pagamento:* ${form.payment === "pix" ? "PIX" : form.payment === "cartao" ? (delivery?(isPickup?"Cartão na retirada":"Cartão na entrega"):`Cartão ${cardBrand} ${cardInstallments}x`) : form.payment === "debito" ? "Cartão de Débito" : "Dinheiro"}` +
         (form.notes ? `\n*Observações:* ${form.notes}` : "")
       : "";
   const waUrl = waNumber ? whatsappLink(waNumber, waMessage) : "";

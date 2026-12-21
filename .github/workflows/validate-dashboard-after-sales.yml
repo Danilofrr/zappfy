@@ -11,6 +11,7 @@ on:
       - "src/routes/_authenticated/operacao.tsx"
       - "tests/segment-operations.test.ts"
       - "supabase/migrations/*advanced_business_operations*"
+      - "supabase/migrations/*delivery_recipe_usage_and_addons*"
       - "src/components/BusinessSegmentSetup.tsx"
       - "src/components/DeliveryCatalog.tsx"
       - "src/components/CheckoutView.tsx"

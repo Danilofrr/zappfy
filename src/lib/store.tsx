@@ -18,6 +18,7 @@ export type Product = {
   minStock: number;
   description?: string;
   imageUrl?: string;
+  addonIds?: string[];
 };
 
 export type OrderStatus =

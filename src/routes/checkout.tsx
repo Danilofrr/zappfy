@@ -27,6 +27,7 @@ export const Route = createFileRoute("/checkout")({
 function toProduct(r: any): Product {
   return {
     id: r.id,
+    addonIds:Array.isArray(r.addon_ids)?r.addon_ids:[],
     name: r.name,
     category: r.category ?? "",
     cost: Number(r.cost),
