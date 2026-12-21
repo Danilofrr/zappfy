@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
@@ -15,7 +15,8 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { getCourierSession } from "@/lib/courier-session";
 import { orderShortNumber } from "@/lib/tracking";
-import { compareRouteStops } from "@/lib/delivery-route-planner";
+import { brazilDateKey, compareCourierDeliverySequence, isForwardRouteStop, nextPlannedRouteStop, upcomingRouteStops } from "@/lib/delivery-route-planner";
+import { municipalReferencePoints } from "@/lib/automatic-route-planner";
 import type { CourierDeliveryMapProps, CourierMapDelivery } from "@/components/CourierDeliveryMap";
 
 type Precision = "exact" | "street" | "district" | "city";
@@ -402,16 +403,20 @@ function courierIcon() {
   });
 }
 
-function FitMap({ positions }: { positions: [number, number][] }) {
+function FitMap({ positions, fitKey }: { positions: [number, number][]; fitKey: string }) {
   const map = useMap();
+  const lastFit=useRef<{key:string;count:number}|null>(null);
   useEffect(() => {
     if (positions.length === 0) return;
+    // Refit on a different route or newly visible pins, not every background refinement.
+    if(lastFit.current?.key===fitKey&&lastFit.current.count===positions.length) return;
+    lastFit.current={key:fitKey,count:positions.length};
     if (positions.length === 1) {
       map.setView(positions[0], 15);
       return;
     }
     map.fitBounds(L.latLngBounds(positions), { padding: [28, 28], maxZoom: 15 });
-  }, [map, positions]);
+  }, [map, positions, fitKey]);
   return null;
 }
 
@@ -452,11 +457,20 @@ export function CourierDeliveryMapClient({
     async function syncAndGeocode() {
       const initial: Record<string, GeoPoint> = {};
       const missing: CourierMapDelivery[] = [];
+      // Paint approximate city pins immediately from the bundled municipality data.
+      // These placeholders are not saved to the database as GPS/street coordinates.
+      const references=municipalReferencePoints(mapDeliveries.map(d=>({
+        id:d.id,customer:d.order.customer,address:d.order.address,district:d.order.district,city:d.order.city,date:d.created_at||"",
+      })));
 
-      for (const delivery of mapDeliveries) {
+      for (const delivery of [...mapDeliveries].sort(compareCourierDeliverySequence)) {
         const known = pointFromDelivery(delivery);
         if (known) initial[delivery.id] = known;
-        else missing.push(delivery);
+        else {
+          missing.push(delivery);
+          const reference=references.get(delivery.id);
+          if(reference) initial[delivery.id]={deliveryId:delivery.id,...gentlySeparateApproximatePoint(delivery.id,reference.lat,reference.lng,"city"),formattedAddress:decorateAddress(delivery.order.city,"city"),precision:"city"};
+        }
       }
 
       if (!cancelled) setPoints(initial);
@@ -469,7 +483,7 @@ export function CourierDeliveryMapClient({
       for (const delivery of missing) {
         if (cancelled) return;
         const point = await resolveDeliveryPoint(delivery);
-        if (!point) continue;
+        if (!point || cancelled) continue;
 
         writeStoredPoint(point);
         if (!cancelled) setPoints((current) => ({ ...current, [delivery.id]: point }));
@@ -534,9 +548,11 @@ export function CourierDeliveryMapClient({
   );
 
   const hasPlannedRoute = mapDeliveries.some(delivery=>!!delivery.route_group_id);
+  const today=brazilDateKey();
+  const nextStop=nextPlannedRouteStop(mapDeliveries,today);
   const ordered = useMemo(() => {
-    if (resolved.some(({delivery})=>delivery.route_group_id)) {
-      return [...resolved].sort((a,b)=>compareRouteStops(a.delivery,b.delivery));
+    if (hasPlannedRoute) {
+      return [...resolved].sort((a,b)=>compareCourierDeliverySequence(a.delivery,b.delivery));
     }
     if (resolved.length <= 1 || !currentLocation) return resolved;
     const remaining = [...resolved];
@@ -557,7 +573,7 @@ export function CourierDeliveryMapClient({
       cursor = { lat: next.point.lat, lng: next.point.lng };
     }
     return result;
-  }, [resolved, currentLocation]);
+  }, [resolved, currentLocation, hasPlannedRoute]);
 
   const positions = useMemo<[number, number][]>(() => {
     const list = ordered.map(({ point }) => [point.lat, point.lng] as [number, number]);
@@ -565,11 +581,40 @@ export function CourierDeliveryMapClient({
     return list;
   }, [ordered, currentLocation]);
 
+  // Keep the complete planned order list visible even before geocoding finishes.
+  const listEntries=useMemo<Array<{delivery:CourierMapDelivery;point:GeoPoint|null}>>(()=>{
+    if(hasPlannedRoute) return [...mapDeliveries].sort(compareCourierDeliverySequence).map(delivery=>({delivery,point:points[delivery.id]||null}));
+    const visible=new Set(ordered.map(({delivery})=>delivery.id));
+    return [...ordered,...mapDeliveries.filter(d=>!visible.has(d.id)).map(delivery=>({delivery,point:null}))];
+  },[mapDeliveries,hasPlannedRoute,ordered,points]);
+  const routeLines=useMemo(()=>{
+    if(!hasPlannedRoute) return positions.length>1?[{key:"individual",positions}]:[];
+    const groups=new Map<string,[number,number][]>();
+    const nextGroup=nextStop?.route_group_id;
+    for(const {delivery,point} of ordered) {
+      if(!delivery.route_group_id||!isForwardRouteStop(delivery)) continue;
+      const group=groups.get(delivery.route_group_id)||[];
+      group.push([point.lat,point.lng]);groups.set(delivery.route_group_id,group);
+    }
+    return [...groups].map(([key,path])=>({
+      key,positions:currentLocation&&key===nextGroup?[[currentLocation.lat,currentLocation.lng] as [number,number],...path]:path,
+    })).filter(line=>line.positions.length>1);
+  },[hasPlannedRoute,positions,ordered,currentLocation,nextStop?.route_group_id]);
+  function plannedDestination(delivery:CourierMapDelivery):string|null {
+    const point=points[delivery.id];
+    if(point?.precision==="exact") return `${point.lat},${point.lng}`;
+    return delivery.order.address&&delivery.order.city?deliveryAddress(delivery)+", Brasil":null;
+  }
   function openCompleteRoute() {
     if (hasPlannedRoute) {
-      const routeStops = [...mapDeliveries].sort(compareRouteStops).filter(d=>d.order.address && d.order.city).slice(0,4);
-      if (!routeStops.length) return;
-      const stops = routeStops.map(d=>deliveryAddress(d)+", Brasil");
+      const routeStops=upcomingRouteStops(mapDeliveries,today);
+      const stops:string[]=[];
+      for(const delivery of routeStops) {
+        const destination=plannedDestination(delivery);
+        if(!destination) break; // Do not skip an unresolved stop and jump ahead.
+        stops.push(destination);
+      }
+      if (!stops.length) return;
       const params = new URLSearchParams({api:"1",destination:stops[stops.length-1],travelmode:"driving"});
       if (currentLocation) params.set("origin",`${currentLocation.lat},${currentLocation.lng}`);
       if (stops.length>1) params.set("waypoints",stops.slice(0,-1).join("|"));
@@ -641,7 +686,7 @@ export function CourierDeliveryMapClient({
               Mapa das minhas entregas
             </div>
             <div className="mt-1 text-xs opacity-70">
-              Veja todos os destinos juntos e organize qual cliente atender primeiro.
+              Acompanhe a sequência de paradas definida pela loja.
             </div>
           </div>
           <Button
@@ -662,14 +707,17 @@ export function CourierDeliveryMapClient({
           </Button>
         </div>
 
+        {nextStop&&<div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3" style={{borderColor:`${routeColor}70`,background:`${routeColor}0f`}}>
+          <div className="min-w-0"><div className="text-xs font-bold" style={{color:theme.titleColor}}>Próxima parada {nextStop.route_position??""} · {nextStop.route_name||"Rota"}</div><div className="mt-1 break-words text-sm font-semibold">{nextStop.order.customer} · {nextStop.order.city||"Cidade não informada"}</div></div>
+          {plannedDestination(nextStop)&&<a className="inline-flex shrink-0 items-center gap-1 rounded-lg px-3 py-2 text-xs font-bold" style={{background:theme.buttonColor,color:theme.buttonTextColor}} href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(plannedDestination(nextStop)!)}&travelmode=driving`} target="_blank" rel="noreferrer"><Navigation className="h-4 w-4"/>Ir agora</a>}
+        </div>}
         {geocoding && (
           <div
             className="mt-3 flex items-center gap-2 rounded-lg border px-3 py-2 text-xs"
             style={{ borderColor: theme.cardBorderColor }}
           >
             <Loader2 className="h-4 w-4 animate-spin" style={{ color: theme.iconColor }} />
-            Localizando endereços. Se o número exato não existir no mapa, vou usar rua, bairro ou
-            região como referência.
+            Refinando os endereços em segundo plano. A sequência de entregas já está disponível.
           </div>
         )}
 
@@ -750,7 +798,7 @@ export function CourierDeliveryMapClient({
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
-          <FitMap positions={positions} />
+          <FitMap positions={positions} fitKey={mapDeliveries.map(d=>d.id).sort().join("|")+":"+!!currentLocation+":"+geocoding} />
 
           {currentLocation && (
             <Marker position={[currentLocation.lat, currentLocation.lng]} icon={courierIcon()}>
@@ -796,12 +844,11 @@ export function CourierDeliveryMapClient({
             </Marker>
           ))}
 
-          {positions.length > 1 && (
-            <Polyline
-              positions={positions}
-              pathOptions={{ color: routeColor, weight: 4, opacity: 0.72 }}
+          {routeLines.map(line=>(
+            <Polyline key={line.key} positions={line.positions}
+              pathOptions={{ color: routeColor, weight: 4, opacity: 0.72, dashArray: "6 6" }}
             />
-          )}
+          ))}
         </MapContainer>
       </div>
 
@@ -826,9 +873,9 @@ export function CourierDeliveryMapClient({
         </div>
 
         <div className="mt-3 space-y-2">
-          {ordered.map(({ delivery, point }, index) => {
+          {listEntries.map(({ delivery, point }, index) => {
             const schedule = scheduledLabel(delivery.scheduled_for);
-            const distance = currentLocation
+            const distance = currentLocation && point
               ? haversineKm(currentLocation, { lat: point.lat, lng: point.lng })
               : null;
             return (
@@ -840,7 +887,7 @@ export function CourierDeliveryMapClient({
                 <div
                   className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-sm font-extrabold"
                   style={{
-                    background: point.precision === "exact" ? routeColor : "#f59e0b",
+                    background: point?.precision === "exact" ? routeColor : "#f59e0b",
                     color: theme.buttonTextColor,
                   }}
                 >
@@ -857,13 +904,14 @@ export function CourierDeliveryMapClient({
                   </div>
                   <div className="mt-1 text-xs opacity-75">{deliveryAddress(delivery)}</div>
                   <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] opacity-70">
+                    {delivery.route_name&&<span className="font-medium">{delivery.route_name}</span>}
                     <span>{statusLabel(delivery.status)}</span>
                     {schedule && (
                       <span className="inline-flex items-center gap-1">
                         <CalendarDays className="h-3 w-3" /> {schedule}
                       </span>
                     )}
-                    {point.precision !== "exact" && (
+                    {!point?<span style={{color:"#d97706",fontWeight:700}}>Localização pendente</span>:point.precision !== "exact" && (
                       <span style={{ color: "#d97706", fontWeight: 700 }}>
                         {precisionLabel(point.precision)}
                       </span>
@@ -873,7 +921,7 @@ export function CourierDeliveryMapClient({
                 </div>
                 <a
                   href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                    point.precision === "exact"
+                    point?.precision === "exact"
                       ? `${point.lat},${point.lng}`
                       : deliveryAddress(delivery),
                   )}`}
@@ -893,7 +941,7 @@ export function CourierDeliveryMapClient({
         <div className="mt-4 grid gap-2 sm:grid-cols-2">
           <Button
             type="button"
-            disabled={hasPlannedRoute ? !mapDeliveries.some(d=>d.order.address && d.order.city) : ordered.length === 0}
+            disabled={hasPlannedRoute ? !nextStop || !plannedDestination(nextStop) : ordered.length === 0}
             onClick={openCompleteRoute}
             className="font-semibold shadow-sm"
             style={{ background: theme.buttonColor, color: theme.buttonTextColor }}
@@ -921,6 +969,7 @@ export function CourierDeliveryMapClient({
             visíveis aqui no mapa.
           </div>
         )}
+        {hasPlannedRoute&&<p className="mt-2 text-[11px] opacity-60">Linhas tracejadas mostram a sequência aproximada de cada rota; use a navegação para o trajeto pelas vias.</p>}
         {!hasPlannedRoute && currentLocation && ordered.length > 1 && (
           <div className="mt-2 text-[11px] opacity-60">
             A sugestão usa proximidade geográfica para organizar a sequência. Pinos laranja são

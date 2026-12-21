@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { suggestRoutes, orderStops, routeDistanceKm, compareRouteStops, cityKey, brazilDateKey, mapsDirectionsUrl, isRouteEditable, type RouteStop, type PlannedStop } from "../src/lib/delivery-route-planner.ts";
+import { suggestRoutes, orderStops, routeDistanceKm, compareRouteStops, compareCourierDeliverySequence, nextPlannedRouteStop, upcomingRouteStops, cityKey, brazilDateKey, mapsDirectionsUrl, isRouteEditable, type RouteStop, type PlannedStop } from "../src/lib/delivery-route-planner.ts";
 import { permissionForPath } from "../src/lib/team-permissions.ts";
 const stop=(id:string,city:string|null,district:string|null,lat?:number,lng?:number):RouteStop=>({id,city,district,customer:id,address:"Rua "+id,date:"2026-12-20",latitude:lat,longitude:lng});
 test("normaliza cidade e não mistura São Lourenço e Cabo",()=>{
@@ -46,4 +46,29 @@ test("rota iniciada não pode ser transferida e menu exige Motoboys",()=>{
   assert.equal(isRouteEditable([row]),true);
   assert.equal(isRouteEditable([{...row,accepted_at:"2026-12-20T10:00:00Z"}]),false);
   assert.equal(permissionForPath("/rotas"),"couriers");
+});
+
+test("Central e mapa mantêm a mesma ordem de paradas, inclusive com aceites em momentos diferentes",()=>{
+ const rows=[
+  {id:"recife",route_group_id:"r",route_position:3,scheduled_for:"2026-12-20",status:"preparando",accepted_at:"2026-12-20T12:00Z"},
+  {id:"camaragibe",route_group_id:"r",route_position:2,scheduled_for:"2026-12-20",status:"aguardando_motoboy",accepted_at:null},
+  {id:"sao-lourenco",route_group_id:"r",route_position:1,scheduled_for:"2026-12-20",status:"aguardando_motoboy",accepted_at:null},
+ ];
+ assert.deepEqual([...rows].sort(compareCourierDeliverySequence).map(r=>r.id),["sao-lourenco","camaragibe","recife"]);
+ assert.equal(nextPlannedRouteStop(rows,"2026-12-20")?.id,"sao-lourenco");
+ const withDelivered=rows.map(r=>r.id==="sao-lourenco"?{...r,status:"entregue"}:r);
+ assert.equal(nextPlannedRouteStop(withDelivered,"2026-12-20")?.id,"camaragibe");
+});
+test("navegação não junta rotas diferentes, entregas futuras nem tentativas encerradas",()=>{
+ const rows=[
+  {id:"a1",route_group_id:"a",route_position:1,scheduled_for:"2026-12-20",status:"entregue"},
+  {id:"a2",route_group_id:"a",route_position:2,scheduled_for:"2026-12-20",status:"saiu_para_entrega"},
+  {id:"a3",route_group_id:"a",route_position:3,scheduled_for:"2026-12-20",status:"preparando"},
+  {id:"a4",route_group_id:"a",route_position:4,scheduled_for:"2026-12-20",status:"nao_entregue"},
+  {id:"b1",route_group_id:"b",route_position:1,scheduled_for:"2026-12-20",status:"preparando"},
+  {id:"future",route_group_id:"c",route_position:1,scheduled_for:"2026-12-21",status:"preparando"},
+ ];
+ assert.equal(nextPlannedRouteStop(rows,"2026-12-20")?.id,"a2");
+ assert.deepEqual(upcomingRouteStops(rows,"2026-12-20").map(r=>r.id),["a2","a3"]);
+ assert.equal(nextPlannedRouteStop([rows[5]],"2026-12-20"),undefined);
 });

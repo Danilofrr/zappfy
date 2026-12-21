@@ -131,3 +131,37 @@ export function mapsDirectionsUrl(stops: Array<Pick<RouteStop,"address"|"distric
 export function isRouteEditable(stops: PlannedStop[]): boolean {
   return stops.length > 0 && stops.every(s=>["aguardando_motoboy","preparando"].includes(s.status) && !s.accepted_at && !s.started_at);
 }
+
+export type CourierSequenceStop = RouteSequence & {
+  id: string;
+  status: string;
+  accepted_at?: string | null;
+};
+const normalizedStatus=(status:string)=>String(status||"").trim().toLowerCase();
+export function isForwardRouteStop(stop: Pick<CourierSequenceStop,"status">):boolean {
+  return ["aguardando_motoboy","preparando","saiu_para_entrega","chegando"].includes(normalizedStatus(stop.status));
+}
+function inProgress(stop: Pick<CourierSequenceStop,"status">):boolean {
+  return ["saiu_para_entrega","chegando"].includes(normalizedStatus(stop.status));
+}
+/** The same ordering is used for the courier list and map. An active delivery
+ * stays first; the remaining stops in each planned route follow saved positions. */
+export function compareCourierDeliverySequence(a:CourierSequenceStop,b:CourierSequenceStop):number {
+  const rank=(row:CourierSequenceStop)=>inProgress(row)?0:isForwardRouteStop(row)?1:normalizedStatus(row.status)==="nao_entregue"?2:3;
+  const pa=rank(a),pb=rank(b);
+  if(pa!==pb) return pa-pb;
+  if(pa===1&&!!a.route_group_id!==!!b.route_group_id) return a.route_group_id?-1:1;
+  if(pa===1&&!a.route_group_id&&!b.route_group_id&&!!a.accepted_at!==!!b.accepted_at) return a.accepted_at?-1:1;
+  return compareRouteStops(a,b)||a.id.localeCompare(b.id);
+}
+export function nextPlannedRouteStop<T extends CourierSequenceStop>(stops:readonly T[],today:string):T|undefined {
+  return [...stops].filter(s=>s.route_group_id&&isForwardRouteStop(s)&&(inProgress(s)||!s.scheduled_for||s.scheduled_for<=today))
+    .sort(compareCourierDeliverySequence)[0];
+}
+/** Navigation should never connect separate routes or future/failed deliveries. */
+export function upcomingRouteStops<T extends CourierSequenceStop>(stops:readonly T[],today:string,limit=4):T[] {
+  const next=nextPlannedRouteStop(stops,today);
+  if(!next) return [];
+  return [...stops].filter(s=>s.route_group_id===next.route_group_id&&isForwardRouteStop(s)&&(inProgress(s)||!s.scheduled_for||s.scheduled_for<=today))
+    .sort(compareCourierDeliverySequence).slice(0,Math.max(1,limit));
+}
