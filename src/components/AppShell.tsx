@@ -21,7 +21,6 @@ import {
   Palette,
   MapPin,
   Bike,
-  Route as RouteIcon,
   CreditCard,
   Plug,
   Percent,
@@ -65,7 +64,6 @@ const navGroups: NavGroup[] = [
       
       { to: "/trocas", label: "Trocas e Devoluções", icon: RotateCcw },
       { to: "/motoboys", label: "Motoboys", icon: Bike },
-      { to: "/rotas", label: "Rotas inteligentes", icon: RouteIcon },
     ],
   },
   {

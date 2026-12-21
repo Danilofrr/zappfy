@@ -8,6 +8,7 @@ on:
       - "src/lib/automatic-route-planner.ts"
       - "src/lib/brazil-municipalities.ts"
       - "src/components/AutomaticRoutePlanner.tsx"
+      - "src/components/DeliveryRoutePlanner.tsx"
       - "tests/automatic-route-planner.test.ts"
       - "supabase/migrations/*automatic_delivery_route_batch*"
       - "src/routes/_authenticated/rotas.tsx"
@@ -63,7 +64,7 @@ jobs:
         run: |
           set -euo pipefail
           bunx tsc --noEmit > /tmp/zappfy-tsc.txt 2>&1 || true
-          if grep -E '^src/(lib/(store|store-access|returns-date-filter|personal-finance|team-permissions|delivery-route-planner|automatic-route-planner|brazil-municipalities)|components/(AppShell|DashboardTopBar|PersonalFinancePanels|CourierDeliveryMap|CourierDeliveryMapClient|AutomaticRoutePlanner)|routes/_authenticated/(index|trocas|pedidos|route|pessoal|rotas|motoboys)|routes/entregas-zappfy\.\$storeSlug\.index)\.(ts|tsx)\(' /tmp/zappfy-tsc.txt; then
+          if grep -E '^src/(lib/(store|store-access|returns-date-filter|personal-finance|team-permissions|delivery-route-planner|automatic-route-planner|brazil-municipalities)|components/(AppShell|DashboardTopBar|PersonalFinancePanels|CourierDeliveryMap|CourierDeliveryMapClient|AutomaticRoutePlanner|DeliveryRoutePlanner)|routes/_authenticated/(index|trocas|pedidos|route|pessoal|rotas|motoboys)|routes/entregas-zappfy\.\$storeSlug\.index)\.(ts|tsx)\(' /tmp/zappfy-tsc.txt; then
             echo "TypeScript error in changed workspace files" >&2
             exit 1
           fi

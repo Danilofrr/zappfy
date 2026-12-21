@@ -1,5 +1,5 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { createFileRoute } from "@tanstack/react-router";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
@@ -63,7 +63,14 @@ import type { CourierLoad } from "@/lib/delivery-load";
 import { brl } from "@/lib/format";
 import { formatPaymentBreakdown, sumPaymentBreakdowns } from "@/lib/order-payments";
 
+type MotoboysTab = "load" | "rotas" | "access" | "central";
+function parseMotoboysTab(value: unknown): MotoboysTab | undefined {
+  return value === "load" || value === "rotas" || value === "access" || value === "central" ? value : undefined;
+}
+const DeliveryRoutePlanner = lazy(() => import("@/components/DeliveryRoutePlanner"));
+
 export const Route = createFileRoute("/_authenticated/motoboys")({
+  validateSearch: (search: Record<string, unknown>): { tab?: MotoboysTab } => ({ tab: parseMotoboysTab(search.tab) }),
   component: MotoboysPage,
 });
 
@@ -273,7 +280,13 @@ function MotoboysPage() {
   const [loads, setLoads] = useState<CourierLoad[]>([]);
   const [detail, setDetail] = useState<any>(null);
   const [detailCourier, setDetailCourier] = useState<Courier | null>(null);
-  const [activeTab, setActiveTab] = useState("load");
+  const { tab } = Route.useSearch();
+  const activeTab = tab ?? "load";
+  const navigate = Route.useNavigate();
+  const setActiveTab = (value: string) => {
+    const next = parseMotoboysTab(value);
+    if (next && next !== activeTab) void navigate({ search: { tab: next === "load" ? undefined : next }, replace: true });
+  };
   const [period, setPeriod] = useState<PeriodKey>("today");
   const [customFrom, setCustomFrom] = useState(() => toDateInput(new Date()));
   const [customTo, setCustomTo] = useState(() => toDateInput(new Date()));
@@ -877,30 +890,36 @@ function MotoboysPage() {
   return (
     <AppShell
       title="Motoboys"
-      subtitle="Controle de carga, estoque móvel, histórico de entregas, acessos e Central de Entregas"
+      subtitle="Organize rotas, acompanhe entregas, carga, estoque móvel e acessos dos motoboys"
       actions={
-        <div className="flex flex-wrap gap-2"><Button variant="outline" asChild><Link to="/rotas"><RouteIcon className="mr-1 h-4 w-4" /> Planejar rotas</Link></Button><Button onClick={openCreate}>
+        <Button onClick={openCreate}>
           <Plus className="mr-1 h-4 w-4" /> Novo motoboy
-        </Button></div>
+        </Button>
       }
     >
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-5">
-        <TabsList className="grid h-auto w-full grid-cols-1 gap-2 rounded-2xl border bg-card p-2 sm:grid-cols-3">
+        <TabsList className="grid h-auto w-full grid-cols-2 gap-2 rounded-2xl border bg-card p-2 xl:grid-cols-4">
           <TabsTrigger
             value="load"
-            className="h-11 gap-2 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+            className="h-11 min-w-0 gap-2 whitespace-normal px-2 leading-tight data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
           >
             <PackageCheck className="h-4 w-4" /> Carga e entregas
           </TabsTrigger>
           <TabsTrigger
+            value="rotas"
+            className="h-11 min-w-0 gap-2 whitespace-normal px-2 leading-tight data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+          >
+            <RouteIcon className="h-4 w-4 shrink-0" /> Rotas inteligentes
+          </TabsTrigger>
+          <TabsTrigger
             value="access"
-            className="h-11 gap-2 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+            className="h-11 min-w-0 gap-2 whitespace-normal px-2 leading-tight data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
           >
             <Users className="h-4 w-4" /> Motoboys e acessos
           </TabsTrigger>
           <TabsTrigger
             value="central"
-            className="h-11 gap-2 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+            className="h-11 min-w-0 gap-2 whitespace-normal px-2 leading-tight data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
           >
             <RouteIcon className="h-4 w-4" /> Central de Entregas
           </TabsTrigger>
@@ -1437,6 +1456,14 @@ function MotoboysPage() {
               )}
             </>
           )}
+        </TabsContent>
+
+        <TabsContent value="rotas" className="space-y-5">
+          {activeStoreId ? (
+            <Suspense fallback={<div className="flex min-h-32 items-center justify-center gap-2 rounded-2xl border bg-card text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando rotas inteligentes...</div>}>
+              <DeliveryRoutePlanner key={activeStoreId} storeId={activeStoreId} />
+            </Suspense>
+          ) : <p className="text-sm text-muted-foreground">Selecione uma loja para começar.</p>}
         </TabsContent>
 
         <TabsContent value="access" className="space-y-5">
