@@ -5,6 +5,11 @@ on:
     paths:
       - "src/lib/store.tsx"
       - "src/lib/delivery-route-planner.ts"
+      - "src/lib/automatic-route-planner.ts"
+      - "src/lib/brazil-municipalities.ts"
+      - "src/components/AutomaticRoutePlanner.tsx"
+      - "tests/automatic-route-planner.test.ts"
+      - "supabase/migrations/*automatic_delivery_route_batch*"
       - "src/routes/_authenticated/rotas.tsx"
       - "src/routes/_authenticated/motoboys.tsx"
       - "src/routes/entregas-zappfy.$storeSlug.index.tsx"
@@ -50,7 +55,7 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Verify after-sales, store access and personal finance
-        run: bun test tests/returns-date-filter.test.ts tests/store-access.test.ts tests/personal-finance.test.ts tests/delivery-route-planner.test.ts
+        run: bun test tests/returns-date-filter.test.ts tests/store-access.test.ts tests/personal-finance.test.ts tests/delivery-route-planner.test.ts tests/automatic-route-planner.test.ts
       - name: Build application
         run: bun run build
       - name: Check TypeScript in changed Dashboard, Orders and navigation files
@@ -58,7 +63,7 @@ jobs:
         run: |
           set -euo pipefail
           bunx tsc --noEmit > /tmp/zappfy-tsc.txt 2>&1 || true
-          if grep -E '^src/(lib/(store|store-access|returns-date-filter|personal-finance|team-permissions|delivery-route-planner)|components/(AppShell|DashboardTopBar|PersonalFinancePanels|CourierDeliveryMap|CourierDeliveryMapClient)|routes/_authenticated/(index|trocas|pedidos|route|pessoal|rotas|motoboys)|routes/entregas-zappfy\.\$storeSlug\.index)\.(ts|tsx)\(' /tmp/zappfy-tsc.txt; then
+          if grep -E '^src/(lib/(store|store-access|returns-date-filter|personal-finance|team-permissions|delivery-route-planner|automatic-route-planner|brazil-municipalities)|components/(AppShell|DashboardTopBar|PersonalFinancePanels|CourierDeliveryMap|CourierDeliveryMapClient|AutomaticRoutePlanner)|routes/_authenticated/(index|trocas|pedidos|route|pessoal|rotas|motoboys)|routes/entregas-zappfy\.\$storeSlug\.index)\.(ts|tsx)\(' /tmp/zappfy-tsc.txt; then
             echo "TypeScript error in changed workspace files" >&2
             exit 1
           fi
