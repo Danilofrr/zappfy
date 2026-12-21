@@ -1,9 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Bike, CalendarDays, CheckCircle2, ChevronRight, MapPin, Navigation, Package, RefreshCw, Route as RouteIcon, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Bike, CalendarDays, CheckCircle2, ChevronRight, MapPin, Navigation, Package, RefreshCw, Route as RouteIcon, Search, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
+import { AutomaticRoutePlanner } from "@/components/AutomaticRoutePlanner";
+import { orderDateRange, filterStopsByDate, shiftDateKey, type OrderDatePreset } from "@/lib/automatic-route-planner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useActiveStore } from "@/lib/active-store";
@@ -34,11 +36,16 @@ function RoutesPage() {
 function RoutePlanner({ storeId }: { storeId: string }) {
   const today = brazilDateKey();
   const [day, setDay] = useState(today);
+  const [orderPreset, setOrderPreset] = useState<OrderDatePreset>("today");
+  const [customFrom, setCustomFrom] = useState(today);
+  const [customTo, setCustomTo] = useState(today);
+  const period = orderDateRange(orderPreset,today,{from:customFrom,to:customTo});
+  const validPeriod = !!period.from && !!period.to && period.from <= period.to;
   const [mode, setMode] = useState<RouteGrouping>("city");
   const [limit, setLimit] = useState(12);
   const [search, setSearch] = useState("");
   const [city, setCity] = useState("");
-  const [tab, setTab] = useState<"plan"|"saved">("plan");
+  const [tab, setTab] = useState<"auto"|"plan"|"saved">("auto");
   const [draftIds, setDraftIds] = useState<string[]>([]);
   const [editing, setEditing] = useState<PlannedStop[] | null>(null);
   const [courier, setCourier] = useState("");
@@ -46,21 +53,21 @@ function RoutePlanner({ storeId }: { storeId: string }) {
   const [saving, setSaving] = useState(false);
 
   const query = useQuery({
-    queryKey: ["delivery-route-planner",storeId,day],
+    queryKey: ["delivery-route-planner",storeId,day,period.from,period.to],
     queryFn: async (): Promise<PlannerData> => {
       const [planner, drivers] = await Promise.all([
-        (supabase as any).rpc("delivery_route_planner", {_store_id:storeId,_route_date:day}),
+        (supabase as any).rpc("delivery_route_planner_for_period", {_store_id:storeId,_route_date:day,_order_from:period.from,_order_to:period.to}),
         (supabase as any).rpc("list_couriers_for_store", {_store_id:storeId}),
       ]);
       if (planner.error) throw new Error(planner.error.message);
       if (drivers.error) throw new Error(drivers.error.message);
       return {
-        pending: planner.data?.pending ?? [],
+        pending: filterStopsByDate(planner.data?.pending ?? [],period),
         routes: planner.data?.routes ?? [],
         couriers: (drivers.data ?? []).filter((c:Courier)=>c.active),
       };
     },
-    enabled: !!day,
+    enabled: !!day && validPeriod,
     refetchInterval: 30_000,
   });
   const data = query.data ?? empty;
@@ -85,6 +92,8 @@ function RoutePlanner({ storeId }: { storeId: string }) {
 
   function resetDraft() { setDraftIds([]); setEditing(null); setCourier(""); setName(""); }
   function changeDay(value:string) { if (!value || saving) return; resetDraft(); setDay(value); }
+  function changePeriod(preset:OrderDatePreset) { if (saving) return; if (!editing) resetDraft(); setCity(""); setSearch(""); setOrderPreset(preset); }
+  function changeCustomDate(field:"from"|"to",value:string) { if (!editing) resetDraft(); setCity(""); setSearch(""); if(field==="from") setCustomFrom(value); else setCustomTo(value); }
   function toggleStop(id:string) {
     if (editing || saving) return;
     setDraftIds(old=>old.includes(id)?old.filter(x=>x!==id):old.length<100?[...old,id]:old);
@@ -124,7 +133,7 @@ function RoutePlanner({ storeId }: { storeId: string }) {
     <div className="space-y-5">
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {[
-          {label:"Pedidos sem motoboy",value:data.pending.length,icon:Package},
+          {label:"Pedidos sem motoboy no período",value:data.pending.length,icon:Package},
           {label:"Rotas na data",value:saved.length,icon:RouteIcon},
           {label:"Paradas em aberto",value:activeCount,icon:Bike},
           {label:"Entregues na data",value:deliveredCount,icon:CheckCircle2},
@@ -133,17 +142,36 @@ function RoutePlanner({ storeId }: { storeId: string }) {
           <div className="mt-1 text-2xl font-bold tabular-nums">{query.isPending?"—":value}</div>
         </div>)}
       </section>
-      <div className="flex flex-wrap items-end justify-between gap-3 rounded-2xl border bg-card p-3 sm:p-4">
-        <div className="flex flex-wrap gap-2">
-          <Button variant={tab==="plan"?"default":"outline"} onClick={()=>setTab("plan")}><RouteIcon className="mr-2 h-4 w-4"/>Planejar rota</Button>
-          <Button variant={tab==="saved"?"default":"outline"} onClick={()=>setTab("saved")}>Rotas atribuídas ({saved.length})</Button>
+      <section className="rounded-2xl border bg-card p-4 sm:p-5">
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div className="min-w-0 space-y-2">
+            <h2 className="flex items-center gap-2 text-sm font-semibold"><CalendarDays className="h-4 w-4 text-primary"/>Data dos pedidos</h2>
+            <div className="flex flex-wrap gap-2">
+              {([["today","Hoje"],["yesterday","Ontem"],["custom","Personalizado"]] as const).map(([value,label])=><Button key={value} size="sm" variant={orderPreset===value?"default":"outline"} disabled={saving} onClick={()=>changePeriod(value)}>{label}</Button>)}
+            </div>
+            {orderPreset==="custom"&&<div className="flex flex-wrap gap-2"><label className="space-y-1 text-xs text-muted-foreground">De<Input type="date" value={customFrom} onChange={e=>changeCustomDate("from",e.target.value)} disabled={saving} className="w-[156px]"/></label><label className="space-y-1 text-xs text-muted-foreground">Até<Input type="date" value={customTo} onChange={e=>changeCustomDate("to",e.target.value)} disabled={saving} className="w-[156px]"/></label></div>}
+            {!validPeriod&&<p className="text-xs text-destructive">Informe um período válido.</p>}
+            <p className="text-xs text-muted-foreground">Apenas pedidos pendentes e sem motoboy do período selecionado entram no planejamento.</p>
+          </div>
+          <div className="min-w-0 space-y-2 lg:border-l lg:pl-5">
+            <h2 className="flex items-center gap-2 text-sm font-semibold"><Bike className="h-4 w-4 text-primary"/>Data das entregas</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant={day===today?"default":"outline"} disabled={saving} onClick={()=>changeDay(today)}>Hoje</Button>
+              <Button size="sm" variant={day===shiftDateKey(today,1)?"default":"outline"} disabled={saving} onClick={()=>changeDay(shiftDateKey(today,1))}>Amanhã</Button>
+              <Input aria-label="Data das entregas" type="date" value={day} onChange={e=>changeDay(e.target.value)} disabled={saving} className="w-[156px]"/>
+              <Button variant="outline" size="icon" onClick={()=>query.refetch()} disabled={query.isFetching||!validPeriod||saving} aria-label="Atualizar rotas"><RefreshCw className={"h-4 w-4 "+(query.isFetching?"animate-spin":"")}/></Button>
+            </div>
+            <p className="text-xs text-muted-foreground">Escolha quando os motoboys sairão para entregar os pedidos.</p>
+          </div>
         </div>
-        <div className="flex items-end gap-2">
-          <label className="block space-y-1 text-xs font-medium text-muted-foreground"><span className="flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5"/>Data da entrega</span><Input type="date" value={day} onChange={e=>changeDay(e.target.value)} disabled={saving} className="w-[156px]"/></label>
-          <Button variant="outline" size="icon" onClick={()=>query.refetch()} disabled={query.isFetching} aria-label="Atualizar rotas"><RefreshCw className={"h-4 w-4 "+(query.isFetching?"animate-spin":"")}/></Button>
-        </div>
+      </section>
+      <div className="flex flex-wrap gap-2 rounded-2xl border bg-card p-3">
+        <Button variant={tab==="auto"?"default":"outline"} disabled={saving} onClick={()=>setTab("auto")}><Sparkles className="mr-2 h-4 w-4"/>Planejamento automático</Button>
+        <Button variant={tab==="plan"?"default":"outline"} disabled={saving} onClick={()=>setTab("plan")}><RouteIcon className="mr-2 h-4 w-4"/>Planejar manualmente</Button>
+        <Button variant={tab==="saved"?"default":"outline"} disabled={saving} onClick={()=>setTab("saved")}>Rotas atribuídas ({saved.length})</Button>
       </div>
       {query.isError && <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">Não foi possível carregar as rotas. {(query.error as Error)?.message} <Button size="sm" variant="outline" onClick={()=>query.refetch()}>Tentar novamente</Button></div>}
+      {tab==="auto" && <AutomaticRoutePlanner storeId={storeId} day={day} today={today} range={period} pending={data.pending} couriers={data.couriers} loading={query.isPending||query.isError||!validPeriod} saving={saving} setSaving={setSaving} onAssigned={()=>{resetDraft();setTab("saved");void query.refetch();}}/>}
       {tab==="plan" && (
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
           <section className="min-w-0 rounded-2xl border bg-card p-4 sm:p-5">
@@ -201,7 +229,7 @@ function RoutePlanner({ storeId }: { storeId: string }) {
       )}
       {tab==="saved" && <section className="space-y-3">
         {query.isPending&&<p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">Carregando rotas...</p>}
-        {!query.isPending&&!query.isError&&!saved.length&&<div className="rounded-xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">Nenhuma rota atribuída nesta data.<br/><Button className="mt-3" variant="outline" onClick={()=>setTab("plan")}>Planejar rota</Button></div>}
+        {!query.isPending&&!query.isError&&!saved.length&&<div className="rounded-xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">Nenhuma rota atribuída nesta data.<br/><Button className="mt-3" variant="outline" onClick={()=>setTab("auto")}>Planejar rota</Button></div>}
         {saved.map(stops=>{const first=stops[0],done=stops.filter(s=>s.status==="entregue").length,finished=stops.filter(s=>finalStatuses.has(s.status)).length;return <article key={first.route_group_id} className="rounded-2xl border bg-card p-4 sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-2"><RouteIcon className="h-5 w-5 text-primary"/><h2 className="font-semibold">{first.route_name}</h2></div><p className="mt-1 text-sm text-muted-foreground">{first.courier_name||"Motoboy"} · {stops.length} paradas · {done} entregues</p></div><div className="flex items-center gap-2"><span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">{finished===stops.length?"Finalizada":finished||stops.some(s=>s.accepted_at||s.started_at)?"Em andamento":"Aguardando"}</span><Button size="sm" variant="outline" disabled={saving||day<today||!isRouteEditable(stops)} onClick={()=>editRoute(stops)}>Editar / transferir</Button></div></div>
           <div className="my-3 h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{width:(finished/stops.length*100)+"%"}}/></div>
