@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { lookupStoreAccess, recoverVerifiedAccess, type StoreAccess, type VerifiedStoreAccess } from "../src/lib/store-access.ts";
+import { lookupStoreAccess, recoverVerifiedAccess, selectAccessibleStore, type StoreAccess, type VerifiedStoreAccess } from "../src/lib/store-access.ts";
 
 const employee = { store_id: "esparta", owner_id: "owner", is_owner: false, role: "employee", permissions: ["orders", "returns", "inventory"] };
 const listRow = { ...employee, id: "esparta", member_role: "employee" };
@@ -53,4 +53,11 @@ test("temporary retention is scoped to the verified user, store, and a bounded r
   assert.equal(recoverVerifiedAccess(previous, "another-login", "esparta", 31_000), null);
   assert.equal(recoverVerifiedAccess(previous, "lucas", "other-store", 31_000), null);
   assert.equal(recoverVerifiedAccess(previous, "lucas", "esparta", 61_000), null);
+});
+
+test("new login ignores a remembered store from a different account", () => {
+  const available = [{id:"team",is_default:true,is_owner:false},{id:"delivery-test",is_default:true,is_owner:true}];
+  assert.equal(selectAccessibleStore(available,"old-esparta")?.id,"delivery-test");
+  assert.equal(selectAccessibleStore(available,"team")?.id,"team");
+  assert.equal(selectAccessibleStore([],"old-esparta"),undefined);
 });
