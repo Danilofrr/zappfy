@@ -29,7 +29,7 @@ export type CheckoutViewProps = {
 export function CheckoutView({ products, settings, onSubmit, showBackToPanel = false }: CheckoutViewProps) {
   const delivery=settings.businessSegment==="delivery";
   const availableProducts = useMemo(() => products.filter(hasAvailableStock), [products]);
-  const shippingOptions=delivery?settings.shippingOptions.filter(option=>!["pac","sedex"].includes(option.id.toLowerCase())):settings.shippingOptions;
+  const shippingOptions=delivery?settings.shippingOptions.filter(option=>typeof option.id==="string"&&option.id.trim()&&!["pac","sedex"].includes(option.id.toLowerCase())&&Number.isFinite(Number(option.price))&&Number(option.price)>=0):settings.shippingOptions;
   const [cart, setCart] = useState<{ productId: string; qty: number }[]>(() =>
     !delivery && availableProducts[0] ? [{ productId: availableProducts[0].id, qty: 1 }] : []
   );
@@ -56,7 +56,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
   const shipping: ShippingOption | undefined = shippingOptions.find((s) => s.id === shippingId);
   const baseTotal = productsSubtotal + (shipping?.price ?? 0);
   const CARD_BRANDS = ["VISA", "MASTERCARD", "ELO", "AMEX"] as const;
-  const cardFeePct = form.payment === "cartao"
+  const cardFeePct = !delivery && form.payment === "cartao"
     ? Number(((settings.cardMachineFees ?? {})[cardBrand] ?? {})[cardInstallments] ?? 0)
     : 0;
   const cardFeeAbsorbed = (settings.cardFeeMode ?? "passthrough") === "absorb";
@@ -190,7 +190,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
       notes: [
         customerCpf ? `CPF: ${customerCpf}` : "",
         customerEmail ? `E-mail: ${customerEmail}` : "",
-        form.payment === "cartao" ? `Cartão: ${cardBrand} ${cardInstallments}x de ${brl(installmentValue)}` : "",
+        form.payment === "cartao" ? (delivery?"Cartão na entrega":`Cartão: ${cardBrand} ${cardInstallments}x de ${brl(installmentValue)}`) : "",
         form.payment === "cartao" && cardFeePct > 0 ? `Taxa ${cardFeePct.toFixed(2)}% (${brl(cardFeeValue)})${cardFeeAbsorbed ? " — absorvida pela loja" : ""}` : "",
         form.notes || "",
       ].filter(Boolean).join("\n"),
@@ -247,7 +247,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
         (form.cep ? `*CEP:* ${form.cep}\n` : "") +
         `*Endereço:* ${form.address}${form.district ? `, ${form.district}` : ""}${form.city ? ` - ${form.city}` : ""}\n` +
         (form.reference ? `*Ponto de referência:* ${form.reference}\n` : "") +
-        `*Forma de pagamento:* ${form.payment === "pix" ? "PIX" : form.payment === "cartao" ? `Cartão ${cardBrand} ${cardInstallments}x` : form.payment === "debito" ? "Cartão de Débito" : "Dinheiro"}` +
+        `*Forma de pagamento:* ${form.payment === "pix" ? "PIX" : form.payment === "cartao" ? (delivery?"Cartão na entrega":`Cartão ${cardBrand} ${cardInstallments}x`) : form.payment === "debito" ? "Cartão de Débito" : "Dinheiro"}` +
         (form.notes ? `\n*Observações:* ${form.notes}` : "")
       : "";
   const waUrl = waNumber ? whatsappLink(waNumber, waMessage) : "";
@@ -292,7 +292,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
                   <span>Total</span>
                   <span style={{ color: neonColor }}>{brl(total)}</span>
                 </div>
-                {form.payment === "cartao" && (
+                {!delivery && form.payment === "cartao" && (
                   <div className="flex justify-between text-xs opacity-80 pt-1">
                     <span>Parcelamento ({cardBrand})</span>
                     <span>{cardInstallments}x de {brl(installmentValue)}</span>
@@ -457,7 +457,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
               </div>
             </div>}
 
-            <div id="dados-do-pedido" className="scroll-mt-4"></div>
+            {delivery&&<div id="dados-do-pedido" className="scroll-mt-4"></div>}
             <StepCard
               n={1} title={settings.checkoutStep1Title || "Dados pessoais"}
               state={step === 1 ? "active" : step > 1 ? "done" : "locked"}
@@ -609,7 +609,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
                     ))}
                   </div>
                 </div>
-                {form.payment === "cartao" && (
+                {!delivery && form.payment === "cartao" && (
                   <div className="grid gap-3 rounded-lg p-3" style={{ border: `1px solid ${neonColor}33`, backgroundColor: `${neonColor}08` }}>
                     <div className="grid grid-cols-2 gap-3">
                       <Field label="Bandeira">
@@ -711,7 +711,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
                 <span className="font-semibold">Total</span>
                 <span className="font-bold text-lg">{brl(total)}</span>
               </div>
-              {form.payment === "cartao" && (
+              {!delivery && form.payment === "cartao" && (
                 <div className="text-xs text-right opacity-80">
                   ou <span className="font-semibold" style={{ color: neonColor }}>{cardInstallments}x de {brl(installmentValue)}</span> no {cardBrand}
                 </div>

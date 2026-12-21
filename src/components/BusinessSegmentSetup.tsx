@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useStore } from "@/lib/store";
 import { BUSINESS_SEGMENTS, businessSegmentInfo, isBusinessSegment, type BusinessSegment } from "@/lib/business-segments";
@@ -17,6 +17,7 @@ export function BusinessSegmentSetup({onboarding=false}:{onboarding?:boolean}) {
   const current=state.settings.businessSegment;
   const [selected,setSelected]=useState<BusinessSegment|"">(isBusinessSegment(current)?current:"");
   const [busy,setBusy]=useState(false);
+  useEffect(()=>setSelected(isBusinessSegment(current)?current:""),[current]);
   if(loading||accessStatus!=="ready"||!access?.isOwner||(onboarding&&current!==null))return null;
   const info=selected?businessSegmentInfo(selected):null;
   async function save(){
