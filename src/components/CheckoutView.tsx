@@ -1,3 +1,4 @@
+import { readDeliveryConfig, zoneForAddress, pickupAddress } from "@/lib/segment-operations";
 import { DeliveryCatalog } from "@/components/DeliveryCatalog";
 import { changeCatalogQuantity } from "@/lib/business-segments";
 import { Link } from "@tanstack/react-router";
@@ -29,7 +30,11 @@ export type CheckoutViewProps = {
 export function CheckoutView({ products, settings, onSubmit, showBackToPanel = false }: CheckoutViewProps) {
   const delivery=settings.businessSegment==="delivery";
   const availableProducts = useMemo(() => products.filter(hasAvailableStock), [products]);
-  const shippingOptions=delivery?settings.shippingOptions.filter(option=>typeof option.id==="string"&&option.id.trim()&&!["pac","sedex"].includes(option.id.toLowerCase())&&Number.isFinite(Number(option.price))&&Number(option.price)>=0):settings.shippingOptions;
+  const config=readDeliveryConfig(settings.deliveryConfig);
+  const [pickup,setPickup]=useState(false);
+  const isPickup=delivery&&config.pickup&&pickup;
+  const isClosed=delivery&&settings.deliveryOpen===false;
+  const localShipping=settings.shippingOptions.filter(option=>typeof option.id==="string"&&option.id.trim()&&!["pac","sedex"].includes(option.id.toLowerCase())&&Number.isFinite(Number(option.price))&&Number(option.price)>=0);
   const [cart, setCart] = useState<{ productId: string; qty: number }[]>(() =>
     !delivery && availableProducts[0] ? [{ productId: availableProducts[0].id, qty: 1 }] : []
   );
@@ -42,6 +47,8 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
   const [cepLoading, setCepLoading] = useState(false);
   const [addressReady, setAddressReady] = useState(false);
   const [shippingId, setShippingId] = useState<string>("");
+  const zone=delivery?zoneForAddress(config.zones,form.city,form.district):undefined;
+  const shippingOptions:ShippingOption[]=!delivery?settings.shippingOptions:isPickup?[{id:"pickup",label:"Retirada na loja",price:0}]:config.zones.length?(zone?[{id:"zone",label:"Entrega · "+zone.district,price:zone.fee}]:[]):localShipping;
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [cardBrand, setCardBrand] = useState<string>("VISA");
   const [cardInstallments, setCardInstallments] = useState<number>(1);
@@ -53,7 +60,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
     return { productId: c.productId, qty: c.qty, product: p, subtotal: (p?.price ?? 0) * c.qty };
   });
   const productsSubtotal = cartLines.reduce((s, l) => s + l.subtotal, 0);
-  const shipping: ShippingOption | undefined = shippingOptions.find((s) => s.id === shippingId);
+  const shipping: ShippingOption | undefined = isPickup?shippingOptions[0]:shippingOptions.find((s) => s.id === shippingId);
   const baseTotal = productsSubtotal + (shipping?.price ?? 0);
   const CARD_BRANDS = ["VISA", "MASTERCARD", "ELO", "AMEX"] as const;
   const cardFeePct = !delivery && form.payment === "cartao"
@@ -142,6 +149,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
   const themeClass = isLight ? "light" : "dark";
 
   async function submit() {
+    if(isClosed){toast.error("Loja fechada no momento");return;}
     // Validações campo-a-campo (mensagens específicas)
     if (!form.customer?.trim()) { toast.error("Nome do cliente não preenchido"); return; }
     if (!form.phone?.trim() || form.phone.replace(/\D/g, "").length < 8) {
@@ -152,7 +160,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
     const stockError = validateCartStock(cart, availableProducts);
     if (stockError) { toast.error(stockError); setStep(1); return; }
     if (!form.payment) { toast.error("Forma de pagamento não selecionada"); return; }
-    if (!form.address?.trim() || (delivery&&(!form.city?.trim()||!form.district?.trim()))) { toast.error(delivery?"Informe o endereço, bairro e cidade.":"Endereço não preenchido"); return; }
+    if (!isPickup && (!form.address?.trim() || (delivery&&(!form.city?.trim()||!form.district?.trim())))) { toast.error(delivery?"Informe o endereço, bairro e cidade.":"Endereço não preenchido"); return; }
     if (!shipping) { toast.error("Selecione uma forma de entrega"); return; }
     if (!Number.isFinite(total) || total <= 0) { toast.error("Valor total inválido"); return; }
 
@@ -165,11 +173,11 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
       phone: form.phone.trim(),
       cpf: customerCpf,
       email: customerEmail,
-      cep: form.cep,
-      address: form.address.trim(),
-      reference: form.reference,
-      district: form.district,
-      city: form.city,
+      cep: isPickup?"":form.cep,
+      address: isPickup?pickupAddress:form.address.trim(),
+      reference: isPickup?"":form.reference,
+      district: isPickup?"":form.district,
+      city: isPickup?"":form.city,
       items: cartLines.map((l) => {
         const unitPrice = Number(l.product!.price ?? 0);
         const itemCost = Number.isFinite(Number(l.product!.cost)) ? Number(l.product!.cost) : unitPrice;
@@ -190,7 +198,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
       notes: [
         customerCpf ? `CPF: ${customerCpf}` : "",
         customerEmail ? `E-mail: ${customerEmail}` : "",
-        form.payment === "cartao" ? (delivery?"Cartão na entrega":`Cartão: ${cardBrand} ${cardInstallments}x de ${brl(installmentValue)}`) : "",
+        form.payment === "cartao" ? (delivery?(isPickup?"Cartão na retirada":"Cartão na entrega"):`Cartão: ${cardBrand} ${cardInstallments}x de ${brl(installmentValue)}`) : "",
         form.payment === "cartao" && cardFeePct > 0 ? `Taxa ${cardFeePct.toFixed(2)}% (${brl(cardFeeValue)})${cardFeeAbsorbed ? " — absorvida pela loja" : ""}` : "",
         form.notes || "",
       ].filter(Boolean).join("\n"),
@@ -214,7 +222,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
         return;
       }
       if(delivery){
-        toast.error("Não foi possível registrar o pedido. Tente novamente.");
+        toast.error(/loja fechada|bairro não atendido|taxa de entrega|retirada indisponível/i.test(message)?message:"Não foi possível registrar o pedido. Tente novamente.");
         setSubmittedProducts(null);setSubmitting(false);return;
       }
       console.error("[checkout] erro ao registrar pedido (seguindo para WhatsApp):", e);
@@ -376,7 +384,8 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
         <div className="grid lg:grid-cols-[1fr_320px] gap-6">
           <div className="space-y-3">
             {delivery?<div className="p-4 sm:p-5" style={cardStyle}>
-              <DeliveryCatalog products={availableProducts} cart={cart} onQuantity={(p,delta)=>setCart(lines=>changeCatalogQuantity(lines,p,delta))} disabled={submitting} accent={neonColor} textColor={textColor}/>
+              {isClosed&&<div role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 mb-3 text-sm font-medium">🔒 Fechado no momento. Você pode consultar o cardápio, mas os pedidos estão pausados.</div>}
+              <DeliveryCatalog products={availableProducts} cart={cart} onQuantity={(p,delta)=>setCart(lines=>changeCatalogQuantity(lines,p,delta))} disabled={submitting||isClosed} accent={neonColor} textColor={textColor}/>
               <div className="mt-5 flex flex-wrap justify-between items-center gap-2 rounded-xl border p-3" style={{borderColor:neonColor+"55"}}>
                 <div><p className="text-xs opacity-70">Subtotal do pedido</p><p className="font-bold text-lg">{brl(productsSubtotal)}</p></div>
                 {cart.length>0&&<a href="#dados-do-pedido" className="rounded-full px-4 py-2.5 text-sm font-semibold" style={{backgroundColor:buttonColor,color:stepBtnText}}>Continuar pedido</a>}
@@ -499,7 +508,8 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
               onEdit={() => setStep(2)}
             >
               <div className="grid gap-4">
-                <Field label={delivery?"CEP (opcional)":"CEP"}>
+                {delivery&&config.pickup&&<div className="grid grid-cols-2 gap-2"><Button type="button" variant={isPickup?"outline":"default"} onClick={()=>{setPickup(false);setShippingId("");}}>🛵 Entrega</Button><Button type="button" variant={isPickup?"default":"outline"} onClick={()=>{setPickup(true);setShippingId("");}}>🏪 Retirada</Button></div>}
+                {isPickup?<div className="rounded-xl border p-3 text-sm">Retire seu pedido na loja. {settings.address&&<span className="block font-medium mt-1">{settings.address}</span>}<span className="block mt-1 opacity-70">Sem taxa de entrega.</span></div>:<><Field label={delivery?"CEP (opcional)":"CEP"}>
                   <Input
                     value={form.cep}
                     onChange={(e) => {
@@ -568,17 +578,18 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
                           );
                         })}
                         {shippingOptions.length === 0 && (
-                          <p className="text-xs opacity-60">Nenhuma forma de entrega configurada.</p>
+                          <p className="text-xs opacity-60">{delivery&&config.zones.length?"Informe cidade e bairro atendidos para calcular a taxa.":"Nenhuma forma de entrega configurada."}</p>
                         )}
                       </div>
                     </div>
                   </>
                 )}
+                </>}
                 <div className="flex justify-end pt-2">
                   <Button
                     onClick={() => {
                       if (!delivery && !addressReady) return toast.error("Informe um CEP válido");
-                      if (!form.address.trim() || (delivery&&(!form.district.trim()||!form.city.trim()))) return toast.error(delivery?"Informe endereço, bairro e cidade":"Preencha o endereço");
+                      if (!isPickup && (!form.address.trim() || (delivery&&(!form.district.trim()||!form.city.trim())))) return toast.error(delivery?"Informe endereço, bairro e cidade":"Preencha o endereço");
                       if (!shipping) return toast.error("Selecione uma forma de entrega");
                       setStep(3);
                     }}

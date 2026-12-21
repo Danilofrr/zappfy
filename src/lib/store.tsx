@@ -1,3 +1,4 @@
+import { readDeliveryConfig, type DeliveryConfig } from "@/lib/segment-operations";
 import { isBusinessSegment, readBusinessSegment, type BusinessSegment } from "@/lib/business-segments";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -81,6 +82,8 @@ export type ShippingOption = { id: string; label: string; price: number; icon?: 
 
 export type Settings = {
   businessSegment?: BusinessSegment | null;
+  deliveryConfig?: DeliveryConfig;
+  deliveryOpen?: boolean;
   storeName: string;
   whatsapp: string;
   pixKey: string;
@@ -348,6 +351,7 @@ const toMovement = (r: any): StockMovement => ({
 
 const toSettings = (r: any): Settings => ({
   businessSegment: readBusinessSegment(r.business_segment),
+  deliveryConfig:readDeliveryConfig(r.delivery_config),
   storeName: r.store_name, whatsapp: r.whatsapp ?? "", pixKey: r.pix_key ?? "",
   address: r.address ?? "", deliveryFee: Number(r.delivery_fee),
   deliveryLabel: r.delivery_label ?? "Entrega",
