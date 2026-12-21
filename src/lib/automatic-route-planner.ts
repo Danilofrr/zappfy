@@ -16,6 +16,7 @@ export type AutomaticRoute = {
   unknownCount: number;
 };
 type Municipality = { state: string; lat: number; lng: number };
+export type RouteOrigin = { city: string; state: string; lat: number; lng: number; label: string };
 
 const normalize = (value?: string | null) => (value || "").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 const statePattern = /^(ac|al|ap|am|ba|ce|df|es|go|ma|mt|ms|mg|pa|pb|pr|pe|pi|rj|rn|rs|ro|rr|sc|sp|se|to)$/i;
@@ -44,6 +45,37 @@ function alias(name:string,state?:string):string {
   if (name==="sao lourenco" && state==="PE") return "sao lourenco da mata";
   return name;
 }
+function displayMunicipality(name:string): string {
+  return name.split(" ").map((part,i)=>i>0&&["de","da","do","das","dos","e"].includes(part)?part:part.charAt(0).toUpperCase()+part.slice(1)).join(" ");
+}
+
+/** A municipality is an approximate departure point, not a street location.
+ * Resolve an exact city name or the trailing city/UF in a configured store address.
+ * An ambiguous municipality without a state is never guessed.
+ */
+export function resolveRouteOrigin(input?:string|null): RouteOrigin|null {
+  const raw=(input||"").trim();
+  if(!raw) return null;
+  const segments=raw.split(/[,;|]/).map(x=>x.trim()).filter(Boolean);
+  const variants=[raw,segments.slice(-2).join(", "),segments[segments.length-1]];
+  for(const value of variants) {
+    const parsed=parseCity(value),name=alias(parsed.name,parsed.state);
+    const candidates=municipalities.get(name)||[];
+    const match=parsed.state?candidates.find(c=>c.state===parsed.state):candidates.length===1?candidates[0]:undefined;
+    if(match) return {city:name,state:match.state,lat:match.lat,lng:match.lng,label:displayMunicipality(name)+" - "+match.state};
+  }
+  return null;
+}
+
+export function suggestRouteOrigins(input:string,limit=10):string[] {
+  const parsed=parseCity(input);
+  const prefix=parsed.name;
+  if(prefix.length<2) return [];
+  if(prefix==="sao lourenco") return ["São Lourenço da Mata - PE","São Lourenço - MG"];
+  return municipalityRows.filter(([name,state])=>name.startsWith(prefix)&&(!parsed.state||state===parsed.state))
+    .slice(0,Math.max(1,limit)).map(([name,state])=>displayMunicipality(name)+" - "+state);
+}
+
 function inferState(stops:RouteStop[]):string|undefined {
   const votes=new Map<string,number>(), seen=new Set<string>();
   for (const stop of stops) {
@@ -63,8 +95,8 @@ function inferState(stops:RouteStop[]):string|undefined {
   const total=sorted.reduce((n,[,v])=>n+v,0);
   return sorted[0][1]>=2 && sorted[0][1]/total>=0.66 ? sorted[0][0] : undefined;
 }
-function locations(stops:RouteStop[]):Location[] {
-  const hint=inferState(stops);
+function locations(stops:RouteStop[],originState?:string):Location[] {
+  const hint=originState||inferState(stops);
   return stops.map(stop=>{
     const parsed=parseCity(stop.city), name=alias(parsed.name,parsed.state||hint);
     const candidates=municipalities.get(name)||[];
@@ -76,6 +108,13 @@ function locations(stops:RouteStop[]):Location[] {
     if (match) return {stop,city,district,lat:match.lat,lng:match.lng,quality:"municipality"};
     return {stop,city,district,quality:"unknown"};
   });
+}
+/** Offline map placeholders. The caller must label these as approximate and
+ * must never write them back as street-level geocodes. */
+export function municipalReferencePoints(stops:RouteStop[]): Map<string,{lat:number;lng:number}> {
+  const points=locations(stops);
+  return new Map(points.filter(p=>p.quality==="municipality"&&p.lat!=null&&p.lng!=null)
+    .map(p=>[p.stop.id,{lat:p.lat!,lng:p.lng!}]));
 }
 function straightLine(a:Location,b:Location):number|null {
   if (a.lat==null||a.lng==null||b.lat==null||b.lng==null) return null;
@@ -126,11 +165,73 @@ export function chooseOrders(stops:RouteStop[],count:number):RouteStop[] {
   return [...stops].sort((a,b)=>(a.date||"").localeCompare(b.date||"")||a.id.localeCompare(b.id)).slice(0,count);
 }
 
-export function buildAutomaticRoutes(stops:RouteStop[], capacities:number[]):AutomaticRoute[] {
+/** Directional route sequencing. City buckets stay contiguous; visit the
+ * closest municipality from the configured departure, then move outward.
+ * 2-opt improves the remaining path while preserving the first municipality.
+ * No road-network or live-traffic claim is made. */
+function sequenceFromOrigin(entries:Location[], origin:RouteOrigin):Location[] {
+  const start:Location={stop:{id:"__departure",customer:"",address:null,district:null,city:origin.label,date:""},city:origin.city+":"+origin.state,district:"",quality:"municipality",lat:origin.lat,lng:origin.lng};
+  type Bucket={key:string;entries:Location[];center:Location};
+  const byCity=new Map<string,Location[]>();
+  for(const entry of entries) {
+    const key=entry.city||"unknown:"+entry.stop.id;
+    const bucket=byCity.get(key)||[];
+    bucket.push(entry);byCity.set(key,bucket);
+  }
+  const buckets:Bucket[]=Array.from(byCity,([key,stops])=>{
+    const known=stops.filter(p=>p.lat!=null&&p.lng!=null);
+    return {key,entries:stops,center:{...stops[0],city:stops[0].city,district:"",quality:known.length?"municipality":"unknown",
+      lat:known.length?known.reduce((n,p)=>n+p.lat!,0)/known.length:undefined,
+      lng:known.length?known.reduce((n,p)=>n+p.lng!,0)/known.length:undefined}};
+  });
+  function arrange<T>(items:T[],anchor:Location,loc:(item:T)=>Location,cost:(a:Location,b:Location)=>number,lockFirst:boolean,end?:Location):T[] {
+    const remaining=[...items],path:T[]=[];
+    let cursor=anchor;
+    while(remaining.length) {
+      let best=0;
+      for(let i=1;i<remaining.length;i++) if(cost(cursor,loc(remaining[i]))<cost(cursor,loc(remaining[best]))) best=i;
+      const item=remaining.splice(best,1)[0];path.push(item);cursor=loc(item);
+    }
+    // Open-path 2-opt: the departure is an actual edge, not a freely reversible route.
+    for(let pass=0;pass<5;pass++) {
+      let improvement=-0.001,from=-1,to=-1;
+      for(let i=lockFirst?1:0;i<path.length-1;i++) for(let j=i+1;j<path.length;j++) {
+        const left=i?loc(path[i-1]):anchor,a=loc(path[i]),b=loc(path[j]),right=j+1<path.length?loc(path[j+1]):end;
+        const delta=cost(left,b)-cost(left,a)+(right?cost(a,right)-cost(b,right):0);
+        if(delta<improvement){improvement=delta;from=i;to=j;}
+      }
+      if(from<0) break;
+      path.splice(from,to-from+1,...path.slice(from,to+1).reverse());
+    }
+    return path;
+  }
+  const geographic=(a:Location,b:Location)=>straightLine(a,b)??routingCost(a,b);
+  const known=buckets.filter(b=>b.center.lat!=null&&b.center.lng!=null);
+  const unknown=buckets.filter(b=>b.center.lat==null||b.center.lng==null);
+  const path=[...arrange(known,start,b=>b.center,geographic,true),...unknown];
+  let cursor=start;
+  const result:Location[]=[];
+  path.forEach((bucket,index)=>{
+    // Use known coordinates when entering the city; district affinity fills the gaps.
+    const stopCost=(a:Location,b:Location)=>{
+      const km=straightLine(a,b);
+      if((a===start||a.city!==b.city||a.quality==="gps"&&b.quality==="gps")&&km!==null) return km+(a.city===b.city&&a.district!==b.district?0.1:0);
+      return routingCost(a,b);
+    };
+    const next=path[index+1]?.center;
+    const ordered=arrange(bucket.entries,cursor,p=>p,stopCost,false,next?.lat!=null&&next?.lng!=null?next:undefined);
+    result.push(...ordered);
+    const lastKnown=[...ordered].reverse().find(p=>p.lat!=null&&p.lng!=null);
+    if(lastKnown) cursor=lastKnown;
+  });
+  return result;
+}
+
+export function buildAutomaticRoutes(stops:RouteStop[], capacities:number[], origin?:RouteOrigin):AutomaticRoute[] {
   if (!capacities.length||capacities.length>MAX_AUTO_COURIERS||capacities.some(n=>!Number.isInteger(n)||n<1||n>100)
       || capacities.reduce((a,b)=>a+b,0)!==stops.length||stops.length>MAX_AUTO_ORDERS||new Set(stops.map(s=>s.id)).size!==stops.length)
     throw new Error("A quantidade de pedidos precisa corresponder à capacidade de todos os entregadores.");
-  const points=locations([...stops].sort((a,b)=>normalize(a.city).localeCompare(normalize(b.city))||normalize(a.district).localeCompare(normalize(b.district))||a.id.localeCompare(b.id)));
+  const points=locations([...stops].sort((a,b)=>normalize(a.city).localeCompare(normalize(b.city))||normalize(a.district).localeCompare(normalize(b.district))||a.id.localeCompare(b.id)),origin?.state);
   const n=points.length;
   const cost=points.map((a,i)=>points.map((b,j)=>i===j?0:routingCost(a,b)));
   const all=Array.from({length:n},(_,i)=>i);
@@ -198,7 +299,7 @@ export function buildAutomaticRoutes(stops:RouteStop[], capacities:number[]):Aut
       const candidate=nearestPath(group,seed), score=pathCost(candidate);
       if(score<best){best=score;path=candidate;}
     }
-    const entries=path.map(i=>points[i]);
+    const entries=origin?sequenceFromOrigin(group.map(i=>points[i]),origin):path.map(i=>points[i]);
     const cities=[...new Map(entries.filter(p=>p.city).map(p=>[p.city,p.stop.city!.trim()])).values()];
     const label=cities.length?cities.slice(0,2).join(" + ")+(cities.length>2?" + "+(cities.length-2):""):"Revisar endereços";
     return {stops:entries.map(p=>p.stop),name:("Rota "+(index+1)+" · "+label).slice(0,100),cities,

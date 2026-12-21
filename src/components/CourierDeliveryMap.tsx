@@ -5,6 +5,8 @@ export type CourierMapDelivery = {
   id: string;
   tracking_code: string;
   status: string;
+  accepted_at?: string | null;
+  created_at?: string | null;
   scheduled_for: string | null;
   route_group_id?: string | null;
   route_name?: string | null;

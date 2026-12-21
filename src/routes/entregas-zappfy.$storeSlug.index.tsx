@@ -40,7 +40,7 @@ import { normalizePaymentBreakdown, paymentMethodLabel } from "@/lib/order-payme
 import { clearCourierSession, getCourierSession } from "@/lib/courier-session";
 import { rememberEntregasPwa } from "@/lib/entregas-pwa";
 import { CourierDeliveryMap } from "@/components/CourierDeliveryMap";
-import { compareRouteStops } from "@/lib/delivery-route-planner";
+import { compareCourierDeliverySequence, nextPlannedRouteStop } from "@/lib/delivery-route-planner";
 import { openShippingLabels } from "@/lib/shipping-labels";
 
 export const Route = createFileRoute("/entregas-zappfy/$storeSlug/")({
@@ -709,7 +709,7 @@ function CentralPage() {
   }
 
   const todayKey = brazilDateKey();
-  const [routeFilter, setRouteFilter] = useState("all");
+  const [routeFilter, setRouteFilter] = useState("auto");
   const routeOptions = useMemo(() => {
     const groups = new Map<string,{id:string;name:string;date:string|null;count:number}>();
     for (const d of available) {
@@ -720,7 +720,9 @@ function CentralPage() {
     }
     return [...groups.values()].sort((a,b)=>(a.date || "").localeCompare(b.date || "") || a.name.localeCompare(b.name,"pt-BR"));
   }, [available,todayKey]);
-  const selectedRoute = routeFilter === "all" || routeFilter === "individual" || routeOptions.some(r=>r.id===routeFilter) ? routeFilter : "all";
+  // Open the currently actionable route by default; "Todas as entregas" remains available.
+  const automaticRoute=nextPlannedRouteStop(available,todayKey)?.route_group_id||"all";
+  const selectedRoute = routeFilter==="auto" ? automaticRoute : routeFilter === "all" || routeFilter === "individual" || routeOptions.some(r=>r.id===routeFilter) ? routeFilter : "all";
   const filteredAvailable = useMemo(()=>available.filter(d=>selectedRoute==="all" || (selectedRoute==="individual"? !d.route_group_id : d.route_group_id===selectedRoute)),[available,selectedRoute]);
   const mapCount = available.filter((d) => isMapPendingDelivery(d.status)).length;
 
@@ -729,28 +731,10 @@ function CentralPage() {
     [available],
   );
 
-  const displayDeliveries = useMemo(() => {
-    const priority = (delivery: Delivery) => {
-      if (isDeliveryInProgress(delivery.status)) return 0;
-      if (delivery.accepted_at && ["aguardando_motoboy", "preparando"].includes(normalizeDeliveryStatus(delivery.status))) return 1;
-      if (!delivery.accepted_at && ["aguardando_motoboy", "preparando"].includes(normalizeDeliveryStatus(delivery.status))) return 2;
-      if (normalizeDeliveryStatus(delivery.status) === "nao_entregue") return 3;
-      return 4;
-    };
-
-    return [...filteredAvailable].sort((a, b) => {
-      const pa = priority(a), pb = priority(b);
-      // Active delivery always stays visible first; planned pending deliveries honor their sequence.
-      if (pa === 0 || pb === 0) return pa - pb || compareRouteStops(a,b);
-      if (pa <= 2 && pb <= 2) {
-        if (!!a.route_group_id !== !!b.route_group_id) return a.route_group_id ? -1 : 1;
-        if (a.route_group_id && b.route_group_id) return compareRouteStops(a,b);
-      }
-      const byPriority = pa - pb;
-      if (byPriority !== 0) return byPriority;
-      return compareRouteStops(a,b);
-    });
-  }, [filteredAvailable]);
+  const displayDeliveries = useMemo(()=>[...filteredAvailable].sort(compareCourierDeliverySequence),[filteredAvailable]);
+  const nextRouteDelivery=nextPlannedRouteStop(filteredAvailable,todayKey);
+  const nextAddress=nextRouteDelivery?[nextRouteDelivery.order.address,nextRouteDelivery.order.district,nextRouteDelivery.order.city].filter(Boolean).join(", "):"";
+  const nextDestination=nextRouteDelivery?.order.address&&nextRouteDelivery?.order.city?nextAddress+", Brasil":null;
   const extraLoadQuantity = useMemo(
     () => inventoryItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0),
     [inventoryItems],
@@ -1388,10 +1372,23 @@ function CentralPage() {
         {routeOptions.length > 0 && (
           <section className="mb-3 flex flex-wrap items-center gap-3 rounded-2xl border p-3" style={{background:theme.card_color,borderColor:theme.card_border_color}}>
             <div className="min-w-0 flex-1"><p className="text-sm font-bold" style={{color:theme.title_color}}>🛵 Minhas rotas</p><p className="text-xs opacity-65">Selecione uma rota para ver apenas suas paradas na ordem definida pela loja.</p></div>
-            <select aria-label="Filtrar por rota" value={selectedRoute} onChange={e=>setRouteFilter(e.target.value)} className="min-w-0 max-w-full rounded-xl border px-3 py-2 text-sm font-semibold" style={{background:theme.card_color,color:theme.title_color,borderColor:theme.card_border_color}}>
-              <option value="all">Todas as entregas</option><option value="individual">Entregas avulsas</option>
+            <select aria-label="Filtrar por rota" value={routeFilter==="auto"?"auto":selectedRoute} onChange={e=>setRouteFilter(e.target.value)} className="min-w-0 max-w-full rounded-xl border px-3 py-2 text-sm font-semibold" style={{background:theme.card_color,color:theme.title_color,borderColor:theme.card_border_color}}>
+              <option value="auto">Rota atual (automática)</option><option value="all">Todas as entregas</option><option value="individual">Entregas avulsas</option>
               {routeOptions.map(r=><option key={r.id} value={r.id}>{r.name} · {r.date ? formatCentralScheduledDate(r.date) : "Sem data"} ({r.count})</option>)}
             </select>
+          </section>
+        )}
+        {activeView!=="map"&&nextRouteDelivery&&(
+          <section className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4" style={{borderColor:`${theme.button_color}85`,background:`${theme.button_color}0d`}}>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-bold" style={{color:theme.title_color}}>{isDeliveryInProgress(nextRouteDelivery.status)?"Entrega em andamento":"Próxima parada"} {nextRouteDelivery.route_position??""} · {nextRouteDelivery.route_name||"Rota planejada"}</p>
+              <p className="mt-1 break-words text-sm font-semibold" style={{color:theme.title_color}}>{nextRouteDelivery.order.customer} · {nextRouteDelivery.order.city||"Cidade não informada"}</p>
+              <p className="mt-0.5 break-words text-xs opacity-75">{nextAddress||"Endereço não informado"}</p>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {nextDestination&&<a className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold" style={{background:theme.button_color,color:theme.button_text_color}} href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(nextDestination)}&travelmode=driving`} target="_blank" rel="noreferrer"><Navigation className="h-4 w-4"/>Ir agora</a>}
+              <Button type="button" variant="outline" size="sm" onClick={()=>setActiveView("map")}><MapPinned className="mr-1 h-4 w-4"/>Ver mapa</Button>
+            </div>
           </section>
         )}
         {activeView === "map" ? (

@@ -1,11 +1,12 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Bike, CalendarDays, CheckCircle2, ChevronDown, MapPin, Package, Route as RouteIcon, Sparkles, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
+import { useStore } from "@/lib/store";
 import { addressText, mapsStopUrl, type RouteStop } from "@/lib/delivery-route-planner";
-import { assignCourierSlot, balancedCounts, buildAutomaticRoutes, chooseOrders, MAX_AUTO_COURIERS, MAX_AUTO_ORDERS, type AutomaticRoute, type DateRange } from "@/lib/automatic-route-planner";
+import { assignCourierSlot, balancedCounts, buildAutomaticRoutes, chooseOrders, resolveRouteOrigin, suggestRouteOrigins, MAX_AUTO_COURIERS, MAX_AUTO_ORDERS, type AutomaticRoute, type DateRange } from "@/lib/automatic-route-planner";
 
 type Courier = {id:string;name:string;active:boolean;is_online:boolean};
 type Props = {
@@ -17,6 +18,18 @@ const selectClass="h-10 w-full min-w-0 rounded-lg border border-input bg-backgro
 const dateLabel=(key:string)=>key.split("-").reverse().join("/");
 
 export function AutomaticRoutePlanner({storeId,day,today,range,pending,couriers,loading,saving,setSaving,onAssigned}:Props) {
+  const { state, access }=useStore();
+  const originKey="zappfy:route-origin:"+storeId;
+  const [originOverride,setOriginOverride]=useState<string|null>(()=>{try{return window.localStorage.getItem(originKey);}catch{return null;}});
+  const savedStoreOrigin=useMemo(()=>access?.storeId===storeId?resolveRouteOrigin(state.settings.address):null,[access?.storeId,storeId,state.settings.address]);
+  const originInput=originOverride??savedStoreOrigin?.label??"";
+  const origin=useMemo(()=>resolveRouteOrigin(originInput),[originInput]);
+  const originSuggestions=useMemo(()=>suggestRouteOrigins(originInput),[originInput]);
+  useEffect(()=>{
+    if(originOverride!==null&&origin) {
+      try { window.localStorage.setItem(originKey,origin.label); } catch { /* Optional per-store browser preference. */ }
+    }
+  },[originKey,originOverride,origin]);
   const [quantityMode,setQuantityMode]=useState<"all"|"specific">("all");
   const [quantity,setQuantity]=useState("");
   const [driverCount,setDriverCount]=useState("2");
@@ -38,10 +51,10 @@ export function AutomaticRoutePlanner({storeId,day,today,range,pending,couriers,
   const capacities=division==="balanced"?base:chosenIds.map((_,i)=>Number(custom[i]??base[i]??0));
   const sum=capacities.reduce((a,b)=>a+b,0);
   const selectedOrders=useMemo(()=>chooseOrders(pending,total),[pending,total]);
-  const canGenerate=!loading&&!saving&&day>=today&&!!day&&range.from<=range.to&&total>=1&&total<=pending.length&&total<=MAX_AUTO_ORDERS
+  const canGenerate=!!origin&&!loading&&!saving&&day>=today&&!!day&&range.from<=range.to&&total>=1&&total<=pending.length&&total<=MAX_AUTO_ORDERS
     &&Number.isInteger(total)&&n>=1&&chosenIds.length===n&&capacities.length===n&&sum===total
     &&capacities.every(k=>Number.isInteger(k)&&k>=1&&k<=100);
-  const signatureFor=(ids:readonly string[])=>JSON.stringify([storeId,day,range.from,range.to,ids,capacities,selectedOrders.map(s=>[s.id,s.date,s.address,s.city,s.district,s.latitude,s.longitude])]);
+  const signatureFor=(ids:readonly string[])=>JSON.stringify([storeId,day,range.from,range.to,origin?.city,origin?.state,ids,capacities,selectedOrders.map(s=>[s.id,s.date,s.address,s.city,s.district,s.latitude,s.longitude])]);
   const signature=signatureFor(chosenIds);
   const stale=!!generated&&generated.signature!==signature;
   const generatedOrders=generated?.routes.reduce((count,r)=>count+r.stops.length,0)??0;
@@ -63,9 +76,9 @@ export function AutomaticRoutePlanner({storeId,day,today,range,pending,couriers,
     if(target>=0&&target<chosenIds.length) updateDriver(target,chosenIds[index]);
   }
   function generate() {
-    if(!canGenerate) return;
+    if(!canGenerate||!origin) return;
     try {
-      const routes=buildAutomaticRoutes(selectedOrders,capacities);
+      const routes=buildAutomaticRoutes(selectedOrders,capacities,origin);
       setGenerated({signature,routes,courierIds:[...chosenIds]});
       toast.success(routes.length+" rotas planejadas automaticamente");
     } catch(error) {toast.error(error instanceof Error?error.message:"Não foi possível gerar as rotas.");}
@@ -106,6 +119,13 @@ export function AutomaticRoutePlanner({storeId,day,today,range,pending,couriers,
           <div className="grid grid-cols-2 gap-2">
             <div className="rounded-xl border bg-background/40 p-3"><p className="text-xs text-muted-foreground">Pedidos a planejar</p><p className="mt-1 text-2xl font-bold tabular-nums">{selectedOrders.length}</p></div>
             <div className="rounded-xl border bg-background/40 p-3"><p className="text-xs text-muted-foreground">Data de saída</p><p className="mt-2 flex items-center gap-2 text-base font-semibold"><CalendarDays className="h-4 w-4 text-primary"/>{dateLabel(day)}</p></div>
+          </div>
+          <div className="rounded-xl border bg-background/40 p-3 space-y-1.5">
+            <label htmlFor="departure-city" className="flex items-center gap-2 text-sm font-semibold"><MapPin className="h-4 w-4 text-primary"/>Cidade de saída dos motoboys</label>
+            <Input id="departure-city" list="departure-municipalities" value={originInput} onChange={e=>setOriginOverride(e.target.value)} onBlur={()=>{if(origin&&originOverride!==null)setOriginOverride(origin.label);}} placeholder="Ex.: Limoeiro - PE" disabled={saving} autoComplete="off"/>
+            <datalist id="departure-municipalities">{originSuggestions.map(label=><option value={label} key={label}/>)}</datalist>
+            {origin?<p className="text-xs text-primary flex items-center gap-1"><CheckCircle2 className="h-3.5 w-3.5"/>Saída: {origin.label} · ordem da rota a partir daqui</p>:<p className="text-xs text-muted-foreground">Informe uma cidade e UF válidas para calcular a direção das entregas.</p>}
+            <p className="text-xs text-muted-foreground">{originOverride===null&&savedStoreOrigin?"Usando a cidade encontrada no endereço da loja.":"A cidade informada fica salva neste navegador para esta loja."}</p>
           </div>
           <h3 className="flex items-center gap-2 pt-1 text-sm font-semibold"><Users className="h-4 w-4 text-primary"/>Quantos entregadores?</h3>
           <label className="block max-w-xs space-y-1 text-xs font-medium text-muted-foreground">Número de motoboys
@@ -150,14 +170,14 @@ export function AutomaticRoutePlanner({storeId,day,today,range,pending,couriers,
         <div><h2 className="flex items-center gap-2 font-semibold"><RouteIcon className="h-5 w-5 text-primary"/>Rotas planejadas</h2><p className="mt-1 text-sm text-muted-foreground">{generatedOrders} pedidos · {generated.routes.length} motoboys · {dateLabel(day)}. Confira a distribuição e atribua todas juntas.</p></div>
         <span className="flex items-center gap-1 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary"><CheckCircle2 className="h-3.5 w-3.5"/>Prévia gerada</span>
       </div>
-      {stale&&<div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">O período, os pedidos ou os entregadores mudaram. Gere as rotas novamente antes de atribuir.</div>}
+      {stale&&<div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">A origem, o período, os pedidos ou os entregadores mudaram. Gere as rotas novamente antes de atribuir.</div>}
       {generatedUnknown>0&&<div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">{generatedUnknown} pedidos sem referência GPS ou municipal. A organização considerou a cidade e o bairro informados, quando disponíveis.</div>}
       {generatedIncomplete>0&&<div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">{generatedIncomplete} pedidos com endereço ou cidade incompletos. Confira antes de enviar.</div>}
       <div className="grid items-start gap-3 md:grid-cols-2 2xl:grid-cols-3">
         {generated.routes.map((route,index)=><article key={index} className="min-w-0 overflow-hidden rounded-2xl border bg-card">
           <div className="border-b p-4">
             <div className="flex items-center justify-between gap-3"><div className="min-w-0"><p className="text-xs font-semibold text-primary">ROTA {index+1}</p><h3 className="mt-1 break-words text-base font-bold">{availableDrivers.find(c=>c.id===generated.courierIds[index])?.name||"Entregador"}</h3></div><div className="rounded-xl bg-primary/10 p-3 text-center text-primary"><p className="text-xl font-bold tabular-nums">{route.stops.length}</p><p className="text-[11px]">entregas</p></div></div>
-            <p className="mt-3 flex items-start gap-1.5 break-words text-sm font-medium"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary"/>{route.cities.join(" · ")||"Cidade não informada"}</p>
+            <p className="mt-3 flex items-start gap-1.5 break-words text-sm font-medium"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary"/>{route.cities.join(" → ")||"Cidade não informada"}</p>
             <p className="mt-2 text-xs text-muted-foreground">{route.gpsCount} GPS · {route.municipalCount} referência municipal{route.unknownCount?" · "+route.unknownCount+" sem referência":""}</p>
           </div>
           <details className="group">
@@ -172,7 +192,7 @@ export function AutomaticRoutePlanner({storeId,day,today,range,pending,couriers,
         <div className="min-w-0 flex-1"><h3 className="font-semibold text-sm">Pronto para atribuir</h3><p className="mt-1 text-xs text-muted-foreground">A sequência será enviada à Central de Entregas de cada motoboy. Nenhum pedido será atribuído duas vezes.</p></div>
         <Button size="lg" disabled={!canGenerate||stale} onClick={assign}><Bike className="mr-2 h-4 w-4"/>{saving?"Atribuindo...":"Atribuir todas as "+generated.routes.length+" rotas"}</Button>
       </div>
-      <p className="text-xs text-muted-foreground">A proximidade usa GPS disponível, pontos de referência municipais e bairros cadastrados. A sequência é uma estimativa geográfica, sem trânsito em tempo real.</p>
+      <p className="text-xs text-muted-foreground">A sequência parte da cidade de saída, mantém as paradas por região e usa GPS disponível, referência municipal e bairros cadastrados. É uma estimativa geográfica, sem cálculo de trânsito ou trajeto rodoviário em tempo real.</p>
     </section>}
   </div>;
 }

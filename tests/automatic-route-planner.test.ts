@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assignCourierSlot, balancedCounts, buildAutomaticRoutes, chooseOrders, filterStopsByDate, orderDateRange, shiftDateKey } from "../src/lib/automatic-route-planner.ts";
+import { resolveRouteOrigin, municipalReferencePoints, assignCourierSlot, balancedCounts, buildAutomaticRoutes, chooseOrders, filterStopsByDate, orderDateRange, shiftDateKey } from "../src/lib/automatic-route-planner.ts";
 import type { RouteStop } from "../src/lib/delivery-route-planner.ts";
 
 function stop(id:string,city:string|null,district="Centro",date="2026-12-20T15:00:00Z"):RouteStop {
@@ -83,4 +83,36 @@ test("as setas trocam posições vizinhas e uma nova escolha substitui apenas su
   assert.deepEqual(assignCourierSlot(ids,-1,"c"),ids);
   assert.deepEqual(assignCourierSlot(ids,3,"c"),ids);
   assert.deepEqual(assignCourierSlot(ids,0,""),ids);
+});
+
+test("saindo de Limoeiro, passa em São Lourenço, Camaragibe e Recife sem voltar",()=>{
+  const origin=resolveRouteOrigin("Limoeiro - PE")!;
+  assert.ok(origin);
+  const orders=[...many(3,"Recife","r"),...many(3,"Camaragibe","c"),...many(3,"São Lourenço","s")];
+  const route=buildAutomaticRoutes(orders,[9],origin)[0];
+  assert.deepEqual(route.cities,["São Lourenço","Camaragibe","Recife"]);
+  assert.deepEqual(route.stops.map(s=>s.id[0]),["s","s","s","c","c","c","r","r","r"]);
+});
+test("mudar cidade de saída muda o sentido da mesma rota",()=>{
+  const orders=[...many(2,"Recife","r"),...many(2,"Camaragibe","c"),...many(2,"São Lourenço da Mata","s")];
+  const route=buildAutomaticRoutes(orders,[6],resolveRouteOrigin("Recife - PE")!)[0];
+  assert.deepEqual(route.cities,["Recife","Camaragibe","São Lourenço da Mata"]);
+});
+test("cidade de saída reconhece endereço cadastrado com UF e não adivinha homônimos",()=>{
+  assert.equal(resolveRouteOrigin("Rua das Flores, 20, Centro, Limoeiro - PE")?.label,"Limoeiro - PE");
+  assert.equal(resolveRouteOrigin("Paulista"),null);
+  assert.equal(resolveRouteOrigin("Paulista - PE")?.state,"PE");
+  assert.equal(resolveRouteOrigin("Cabo - PE")?.city,"cabo de santo agostinho");
+});
+test("paradas sem localização não são inseridas no meio das cidades conhecidas",()=>{
+  const orders=[stop("x","Cidade inexistente"),...many(2,"Cabo","c"),...many(2,"Ipojuca","i")];
+  const route=buildAutomaticRoutes(orders,[5],resolveRouteOrigin("Limoeiro - PE")!)[0];
+  assert.equal(route.stops.at(-1)?.id,"x");
+  assert.equal(route.unknownCount,1);
+});
+test("pinos municipais antecipados não inventam pontos para cidades desconhecidas",()=>{
+ const result=municipalReferencePoints([stop("a","Recife - PE"),stop("b","Camaragibe"),stop("x","Cidade inexistente")]);
+ assert.equal(result.size,2);
+ assert.ok(result.has("a")&&result.has("b"));
+ assert.equal(result.has("x"),false);
 });
