@@ -1,3 +1,5 @@
+import { SegmentSelect } from "@/components/BusinessSegmentSetup";
+import type { BusinessSegment } from "@/lib/business-segments";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
@@ -30,6 +32,7 @@ function TrialPage() {
   const [checking, setChecking] = useState(true);
   const [fullName, setFullName] = useState("");
   const [storeName, setStoreName] = useState("");
+  const [segment,setSegment]=useState<BusinessSegment|"">("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -48,6 +51,7 @@ function TrialPage() {
       toast.error("Preencha nome e e-mail.");
       return;
     }
+    if(!segment){toast.error("Selecione o tipo de negócio.");return;}
     const pwdCheck = validatePassword(password);
     if (!pwdCheck.ok) {
       toast.error(pwdCheck.error);
@@ -65,6 +69,7 @@ function TrialPage() {
           data: {
             full_name: fullName.trim(),
             store_name: (storeName || fullName).trim(),
+            business_segment: segment,
           },
         },
       });
@@ -225,6 +230,7 @@ function TrialPage() {
             />
           </Field>
 
+          <Field label="Tipo de negócio"><SegmentSelect value={segment} onChange={setSegment} required dark id="trial-segment" /></Field>
           <Field label="Nome da loja (opcional)">
             <DarkInput
               value={storeName}

@@ -1,3 +1,4 @@
+import { readBusinessSegment } from "@/lib/business-segments";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -91,6 +92,7 @@ function toProduct(r: any): Product {
 function toSettings(r: any): Settings {
   return {
     ...emptySettings,
+    businessSegment:readBusinessSegment(r.business_segment),
     storeName: r.store_name ?? "Loja",
     whatsapp: r.whatsapp ?? "",
     pixKey: r.pix_key ?? "",

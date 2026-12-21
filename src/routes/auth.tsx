@@ -1,3 +1,5 @@
+import { SegmentSelect } from "@/components/BusinessSegmentSetup";
+import type { BusinessSegment } from "@/lib/business-segments";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -34,6 +36,7 @@ function AuthPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
+  const [segment,setSegment]=useState<BusinessSegment|"">("");
   const [loading, setLoading] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
@@ -103,12 +106,13 @@ function AuthPage() {
     setLoading(true);
     try {
       if (mode === "signup") {
+        if(!segment){toast.error("Selecione o tipo de negócio.");return;}
         const { error } = await supabase.auth.signUp({
           email,
           password,
           options: {
             emailRedirectTo: buildPublicUrl("/", publicBaseUrl),
-            data: { full_name: fullName },
+            data: { full_name: fullName, business_segment:segment },
           },
         });
         if (error) throw error;
@@ -130,7 +134,7 @@ function AuthPage() {
   }
 
   return (
-    <div className="h-[100svh] overflow-hidden bg-background relative lg:grid lg:grid-cols-[1.1fr_1fr]">
+    <div className="min-h-[100svh] lg:h-[100svh] lg:overflow-hidden bg-background relative lg:grid lg:grid-cols-[1.1fr_1fr]">
 
       {/* LEFT — Marketing panel (desktop only) */}
       <aside className="hidden lg:block relative overflow-hidden">
@@ -298,7 +302,7 @@ function AuthPage() {
         </div>
       </aside>
 
-      <div className="flex h-full flex-col items-center justify-center px-5 py-4 lg:px-10 lg:py-6 lg:h-screen lg:overflow-y-auto">
+      <div className="flex min-h-[100svh] lg:min-h-0 flex-col items-center justify-center px-5 py-4 lg:px-10 lg:py-6 lg:h-screen lg:overflow-y-auto">
         <div className="w-full max-w-md lg:flex-none flex flex-col justify-center">
           {/* Mobile hero — big logo + welcome */}
           <div className="lg:hidden flex flex-col items-center text-center mb-4">
@@ -342,6 +346,7 @@ function AuthPage() {
                     <Input id="fullName" value={fullName} onChange={(e) => setFullName(e.target.value)} required placeholder="João Silva" className="h-11 lg:h-12 pl-10 rounded-xl bg-background/60" />
                     </div>
                   </div>
+                  <div className="space-y-1.5"><Label htmlFor="signup-segment">Tipo de negócio</Label><SegmentSelect id="signup-segment" value={segment} onChange={setSegment} required /></div>
                 </>
               )}
               <div className="space-y-1.5">

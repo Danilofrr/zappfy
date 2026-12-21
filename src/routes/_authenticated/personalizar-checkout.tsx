@@ -51,22 +51,24 @@ function Page() {
     reader.readAsDataURL(file);
   }
 
+  const delivery = state.settings.businessSegment === "delivery";
   const publicUrl = f.slug ? buildPublicUrl(`/loja/${f.slug}`, publicBaseUrl) : "";
 
   return (
     <AppShell
-      title="Personalizar Checkout"
-      subtitle="Deixe a página de pedido com a cara da sua loja"
+      title={delivery?"Link do cardápio":"Personalizar Checkout"}
+      subtitle={delivery?"Compartilhe seu cardápio digital e configure as entregas":"Deixe a página de pedido com a cara da sua loja"}
       actions={
         publicUrl ? (
           <Button variant="outline" asChild>
             <a href={publicUrl} target="_blank" rel="noreferrer">
-              <ExternalLink className="mr-2 h-4 w-4" /> Abrir checkout
+              <ExternalLink className="mr-2 h-4 w-4" /> {delivery?"Abrir cardápio":"Abrir checkout"}
             </a>
           </Button>
         ) : undefined
       }
     >
+      {delivery&&<div className="mb-5 rounded-xl border border-primary/30 bg-primary/5 p-4 text-sm"><strong>🍔 Seu cardápio digital</strong><p className="mt-1 text-muted-foreground">Adicione os pratos, fotos, descrições e categorias na aba Cardápio e estoque. Configure aqui o link e as taxas de entrega. O cliente faz o pedido diretamente, sem instalar aplicativo.</p></div>}
       <div className="grid lg:grid-cols-[1fr_380px] gap-6">
         {/* Form column */}
         <div className="grid gap-6">

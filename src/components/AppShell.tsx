@@ -1,3 +1,5 @@
+import { BusinessSegmentSetup } from "@/components/BusinessSegmentSetup";
+import { businessSegmentInfo, segmentNavLabel } from "@/lib/business-segments";
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   LayoutDashboard,
@@ -144,7 +146,8 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
   const section = useRouterState({ select: (state) => personalSection((state.location.search as { secao?: unknown }).secao) });
   const personal = pathname === "/pessoal" || pathname === "/pessoal/";
 
-  const { signOut, user, access, accessStatus, retryAccess, hasPermission } = useStore();
+  const { state, signOut, user, access, accessStatus, retryAccess, hasPermission } = useStore();
+  const segment = state.settings.businessSegment;
   const canUsePersonal = access?.isOwner === true;
   const employeeName =
     (user?.user_metadata?.full_name as string | undefined)?.trim() ||
@@ -164,10 +167,10 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
     { to: "/pedidos", label: "Pedidos", icon: ShoppingCart },
     { to: "/produtos", label: "Estoque", icon: Boxes },
     { to: "/financeiro", label: "Financeiro", icon: Wallet },
-  ].filter((item) => canSeeNavItem(item.to));
+  ].filter((item) => canSeeNavItem(item.to)).map(item=>({...item,label:segment==="delivery"&&item.to==="/produtos"?"Cardápio":item.label}));
 
   const visibleGroups = (personal ? personalGroups : navGroups)
-    .map((group) => ({ ...group, items: group.items.filter((item) => !personal ? canSeeNavItem(item.to) : canUsePersonal) }))
+    .map((group) => ({ ...group, items: group.items.filter((item) => !personal ? canSeeNavItem(item.to) : canUsePersonal).map(item=>personal?item:{...item,label:segmentNavLabel(segment,item.to,item.label)}) }))
     .filter((group) => group.items.length > 0);
 
   const isActive = (item: NavItem) => item.section ? personal && section === item.section : item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);
@@ -204,6 +207,7 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
                 </button>
               </div>
               {canUsePersonal && <div className="mt-5"><WorkspaceSwitch personal={personal} onNavigate={() => setOpen(false)} /></div>}
+              {!personal&&segment&&segment!=="general"&&<div className="mt-3 text-xs text-sidebar-foreground/75 font-medium truncate">{businessSegmentInfo(segment).emoji} {businessSegmentInfo(segment).label}</div>}
             </div>
 
             <nav aria-label="Menu principal" className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-3 py-4 space-y-5">
@@ -336,6 +340,7 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
             </div>
           </div>
           <div className="mx-auto max-w-[1500px] px-4 sm:px-6 lg:px-8 py-5 lg:py-7 pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-8">
+            {!personal && pathname!=="/configuracoes" && segment===null && canUsePersonal && <BusinessSegmentSetup key={access?.storeId} onboarding />}
             {children}
           </div>
         </main>
