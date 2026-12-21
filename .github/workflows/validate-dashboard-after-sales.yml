@@ -14,6 +14,7 @@ on:
       - "supabase/migrations/*delivery_recipe_usage_and_addons*"
       - "src/components/BusinessSegmentSetup.tsx"
       - "src/components/DeliveryCatalog.tsx"
+      - "src/components/DeliveryStorefront.tsx"
       - "src/components/CheckoutView.tsx"
       - "src/routes/auth.tsx"
       - "src/routes/trial.$code.tsx"
@@ -85,7 +86,7 @@ jobs:
         run: |
           set -euo pipefail
           bunx tsc --noEmit > /tmp/zappfy-tsc.txt 2>&1 || true
-          if grep -E '^src/(lib/(store|store-access|returns-date-filter|personal-finance|team-permissions|delivery-route-planner|automatic-route-planner|brazil-municipalities|business-segments|segment-operations|active-store)|components/(AppShell|DashboardTopBar|PersonalFinancePanels|CourierDeliveryMap|CourierDeliveryMapClient|AutomaticRoutePlanner|DeliveryRoutePlanner|BusinessSegmentSetup|DeliveryCatalog|CheckoutView|SegmentOperations)|routes/_authenticated/(index|trocas|pedidos|route|pessoal|rotas|motoboys|configuracoes|produtos|personalizar-checkout|operacao)|routes/(auth|checkout|trial\.\$code|loja\.\$slug)|routes/entregas-zappfy\.\$storeSlug\.index)\.(ts|tsx)\(' /tmp/zappfy-tsc.txt; then
+          if grep -E '^src/(lib/(store|store-access|returns-date-filter|personal-finance|team-permissions|delivery-route-planner|automatic-route-planner|brazil-municipalities|business-segments|segment-operations|active-store)|components/(AppShell|DashboardTopBar|PersonalFinancePanels|CourierDeliveryMap|CourierDeliveryMapClient|AutomaticRoutePlanner|DeliveryRoutePlanner|BusinessSegmentSetup|DeliveryCatalog|CheckoutView|SegmentOperations|DeliveryStorefront)|routes/_authenticated/(index|trocas|pedidos|route|pessoal|rotas|motoboys|configuracoes|produtos|personalizar-checkout|operacao)|routes/(auth|checkout|trial\.\$code|loja\.\$slug)|routes/entregas-zappfy\.\$storeSlug\.index)\.(ts|tsx)\(' /tmp/zappfy-tsc.txt; then
             echo "TypeScript error in changed workspace files" >&2
             exit 1
           fi
