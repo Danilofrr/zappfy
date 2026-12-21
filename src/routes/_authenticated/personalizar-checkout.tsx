@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { AppShell } from "@/components/AppShell";
 import { useStore } from "@/lib/store";
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Image as ImageIcon, Upload, X, ExternalLink, Copy, Plus, Trash2, ArrowUp, ArrowDown } from "lucide-react";
+import { Image as ImageIcon, UtensilsCrossed, ShoppingBag, Upload, X, ExternalLink, Copy, Plus, Trash2, ArrowUp, ArrowDown } from "lucide-react";
 import { buildPublicUrl } from "@/lib/public-url";
 import { usePublicBaseUrl } from "@/hooks/use-public-base-url";
 import { SHIPPING_ICONS, getShippingIcon } from "@/lib/shipping-icons";
@@ -68,7 +68,7 @@ function Page() {
         ) : undefined
       }
     >
-      {delivery&&<div className="mb-5 rounded-xl border border-primary/30 bg-primary/5 p-4 text-sm"><strong>🍔 Seu cardápio digital</strong><p className="mt-1 text-muted-foreground">Adicione os pratos, fotos, descrições e categorias na aba Cardápio e estoque. Configure aqui o link e as taxas de entrega. O cliente faz o pedido diretamente, sem instalar aplicativo.</p></div>}
+      {delivery&&<div className="mb-5 rounded-xl border border-primary/30 bg-primary/5 p-4 text-sm"><strong>🍔 Seu cardápio digital</strong><p className="mt-1 text-muted-foreground">Adicione os pratos, fotos, descrições e categorias na aba Cardápio e estoque. Configure o link, nome e logo aqui. O cliente navega no cardápio, adiciona pratos à sacola e faz o pedido sem instalar aplicativo.</p><div className="flex flex-wrap gap-2 mt-3"><Button asChild size="sm" variant="outline"><Link to="/produtos">Editar pratos e fotos</Link></Button><Button asChild size="sm"><Link to="/operacao">Horários, áreas e retirada</Link></Button></div></div>}
       <div className="grid lg:grid-cols-[1fr_380px] gap-6">
         {/* Form column */}
         <div className="grid gap-6">
@@ -151,7 +151,7 @@ function Page() {
           </Card>
 
           {/* CORES E TEMA */}
-          <Card title="Cores e tema">
+          {!delivery&&<Card title="Cores e tema">
             <div className="grid grid-cols-2 gap-3">
               <ColorField label="Fundo do topo (header)" value={f.checkoutHeaderBgColor} onChange={(v) => setF({ ...f, checkoutHeaderBgColor: v })} />
               <ColorField label="Fundo do checkout" value={f.checkoutBgColor} onChange={(v) => setF({ ...f, checkoutBgColor: v })} />
@@ -163,12 +163,12 @@ function Page() {
               <ColorField label="Texto dos botões" value={f.checkoutStepButtonTextColor} onChange={(v) => setF({ ...f, checkoutStepButtonTextColor: v })} />
               <ColorField label="Texto 'Checkout seguro'" value={f.checkoutSecureColor} onChange={(v) => setF({ ...f, checkoutSecureColor: v })} />
             </div>
-          </Card>
+          </Card>}
 
           {/* FORMAS DE ENTREGA */}
           <Card title="Formas de entrega">
             <p className="text-[11px] text-muted-foreground -mt-2">
-              Configure as opções de entrega e o valor que aparecerá no checkout (ex.: Motoboy, Retirada, Correios).
+              {delivery?"Defina a taxa local padrão. Para retirada, horário de funcionamento e taxas por bairro, use Cozinha e operação.":"Configure as opções de entrega e o valor que aparecerá no checkout (ex.: Motoboy, Retirada, Correios)."}
             </p>
             <div className="grid gap-2">
               {(f.shippingOptions || []).map((opt, idx) => {
@@ -296,7 +296,7 @@ function Page() {
 
           {/* RODAPÉ */}
 
-          <Card title="Rodapé do checkout">
+          {!delivery&&<Card title="Rodapé do checkout">
             <div className="flex items-center justify-between rounded-lg border border-border p-3">
               <div>
                 <div className="text-sm font-medium">Mostrar rodapé</div>
@@ -372,7 +372,7 @@ function Page() {
               />
               <p className="text-[11px] text-muted-foreground mt-1">Disponíveis: pix, visa, mastercard, elo, amex, hipercard, boleto.</p>
             </Field>
-          </Card>
+          </Card>}
 
           <div className="flex justify-end">
             <Button onClick={() => { updateSettings(f); toast.success("Personalização salva"); }}>Salvar alterações</Button>
@@ -381,8 +381,11 @@ function Page() {
 
         {/* Preview column */}
         <div className="lg:sticky lg:top-4 lg:self-start">
-          <Card title="Pré-visualização">
-            <div className="rounded-xl overflow-hidden border border-border">
+          <Card title={delivery?"Prévia do cardápio":"Pré-visualização"}>
+            {delivery?<div className="rounded-xl overflow-hidden border bg-[#f5f7f3] text-[#15251c] border-[#e1e7e0]">
+              <div className="bg-white px-3 py-3 flex items-center gap-2 border-b border-[#e1e7e0]">{f.checkoutLogoUrl?<img src={f.checkoutLogoUrl} className="w-9 h-9 object-contain rounded-lg" alt=""/>:<div className="grid place-items-center bg-[#087b3d] text-white h-9 w-9 rounded-lg"><UtensilsCrossed className="h-4 w-4"/></div>}<strong className="text-sm flex-1 truncate">{f.storeName||"Sua loja"}</strong><ShoppingBag className="w-5 h-5 text-[#087b3d]"/></div>
+              <div className="p-3 space-y-3"><div className="bg-[#103e2a] rounded-xl p-4 text-white"><p className="text-xs font-medium text-[#bce8c8]">Cardápio digital</p><h3 className="text-lg font-extrabold break-words mt-1">{f.storeName||"Sua loja"}</h3></div><div className="font-bold text-sm">Cardápio</div>{state.products.slice(0,3).map(p=><div key={p.id} className="rounded-xl p-2 border border-[#e1e7e0] bg-white flex justify-between gap-2 items-center"><div className="min-w-0"><div className="text-xs font-semibold truncate">{p.name}</div><div className="text-xs text-[#087b3d] font-bold">{Number(p.price).toLocaleString("pt-BR",{style:"currency",currency:"BRL"})}</div></div>{p.imageUrl?<img src={p.imageUrl} alt="" className="w-12 h-12 rounded-lg object-cover"/>:<div className="grid place-items-center w-12 h-12 bg-[#e5f5e9] rounded-lg text-[#087b3d]"><UtensilsCrossed className="h-4 w-4"/></div>}</div>)}{!state.products.length&&<div className="p-4 text-center rounded-xl border border-dashed border-[#e1e7e0] text-xs text-[#627067]">Cadastre pratos para visualizar o cardápio.</div>}</div>
+            </div>:<div className="rounded-xl overflow-hidden border border-border">
               {/* Header */}
               <div
                 className="flex items-center gap-3 px-4 py-3"
@@ -445,9 +448,9 @@ function Page() {
                   {f.checkoutFooterCopyright && <div className="opacity-70 mt-1">{f.checkoutFooterCopyright}</div>}
                 </div>
               )}
-            </div>
+            </div>}
             <p className="text-[11px] text-muted-foreground mt-3">
-              A pré-visualização é simplificada. Use “Abrir checkout” para ver o resultado real.
+              {delivery?"Use “Abrir cardápio” para ver o resultado real.":"A pré-visualização é simplificada. Use “Abrir checkout” para ver o resultado real."}
             </p>
           </Card>
         </div>

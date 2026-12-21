@@ -1,3 +1,4 @@
+import { DeliveryStorefront } from "@/components/DeliveryStorefront";
 import { readDeliveryConfig, zoneForAddress, pickupAddress } from "@/lib/segment-operations";
 import { DeliveryCatalog } from "@/components/DeliveryCatalog";
 import { changeCatalogQuantity } from "@/lib/business-segments";
@@ -27,7 +28,12 @@ export type CheckoutViewProps = {
   showBackToPanel?: boolean;
 };
 
-export function CheckoutView({ products, settings, onSubmit, showBackToPanel = false }: CheckoutViewProps) {
+export function CheckoutView(props: CheckoutViewProps) {
+  if (props.settings.businessSegment === "delivery") return <DeliveryStorefront {...props} />;
+  return <TraditionalCheckout {...props} />;
+}
+
+function TraditionalCheckout({ products, settings, onSubmit, showBackToPanel = false }: CheckoutViewProps) {
   const delivery=settings.businessSegment==="delivery";
   const availableProducts = useMemo(() => products.filter(hasAvailableStock), [products]);
   const config=readDeliveryConfig(settings.deliveryConfig);
