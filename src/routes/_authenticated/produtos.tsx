@@ -364,8 +364,8 @@ function EstoquePage() {
 
   return (
     <AppShell
-      title="Controle de Estoque"
-      subtitle={`PRODUTOS CADASTRADOS — ATUALIZADO HOJE`}
+      title={state.settings.businessSegment==="delivery"?"Cardápio e estoque":"Controle de Estoque"}
+      subtitle={state.settings.businessSegment==="delivery"?"Cadastre pratos, categorias, fotos, valores e disponibilidade":"PRODUTOS CADASTRADOS — ATUALIZADO HOJE"}
       actions={
         <div className="flex items-center gap-2">
           <div className="relative hidden md:block">
@@ -378,7 +378,7 @@ function EstoquePage() {
             />
           </div>
           <Button onClick={() => { setEditing(null); setDuplicating(null); setOpen(true); }}>
-            <Plus className="mr-2 h-4 w-4" />Novo Produto
+            <Plus className="mr-2 h-4 w-4" />{state.settings.businessSegment==="delivery"?"Novo item do cardápio":"Novo Produto"}
           </Button>
         </div>
       }

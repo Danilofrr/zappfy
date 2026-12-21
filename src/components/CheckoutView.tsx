@@ -1,3 +1,5 @@
+import { DeliveryCatalog } from "@/components/DeliveryCatalog";
+import { changeCatalogQuantity } from "@/lib/business-segments";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -25,9 +27,11 @@ export type CheckoutViewProps = {
 };
 
 export function CheckoutView({ products, settings, onSubmit, showBackToPanel = false }: CheckoutViewProps) {
+  const delivery=settings.businessSegment==="delivery";
   const availableProducts = useMemo(() => products.filter(hasAvailableStock), [products]);
+  const shippingOptions=delivery?settings.shippingOptions.filter(option=>typeof option.id==="string"&&option.id.trim()&&!["pac","sedex"].includes(option.id.toLowerCase())&&Number.isFinite(Number(option.price))&&Number(option.price)>=0):settings.shippingOptions;
   const [cart, setCart] = useState<{ productId: string; qty: number }[]>(() =>
-    availableProducts[0] ? [{ productId: availableProducts[0].id, qty: 1 }] : []
+    !delivery && availableProducts[0] ? [{ productId: availableProducts[0].id, qty: 1 }] : []
   );
   const [form, setForm] = useState({
     customer: "", phone: "", cpf: "", email: "", cep: "", address: "", reference: "", district: "", city: "", payment: "pix" as PaymentMethod, notes: "",
@@ -49,10 +53,10 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
     return { productId: c.productId, qty: c.qty, product: p, subtotal: (p?.price ?? 0) * c.qty };
   });
   const productsSubtotal = cartLines.reduce((s, l) => s + l.subtotal, 0);
-  const shipping: ShippingOption | undefined = settings.shippingOptions.find((s) => s.id === shippingId);
+  const shipping: ShippingOption | undefined = shippingOptions.find((s) => s.id === shippingId);
   const baseTotal = productsSubtotal + (shipping?.price ?? 0);
   const CARD_BRANDS = ["VISA", "MASTERCARD", "ELO", "AMEX"] as const;
-  const cardFeePct = form.payment === "cartao"
+  const cardFeePct = !delivery && form.payment === "cartao"
     ? Number(((settings.cardMachineFees ?? {})[cardBrand] ?? {})[cardInstallments] ?? 0)
     : 0;
   const cardFeeAbsorbed = (settings.cardFeeMode ?? "passthrough") === "absorb";
@@ -148,7 +152,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
     const stockError = validateCartStock(cart, availableProducts);
     if (stockError) { toast.error(stockError); setStep(1); return; }
     if (!form.payment) { toast.error("Forma de pagamento não selecionada"); return; }
-    if (!form.address?.trim()) { toast.error("Endereço não preenchido"); return; }
+    if (!form.address?.trim() || (delivery&&(!form.city?.trim()||!form.district?.trim()))) { toast.error(delivery?"Informe o endereço, bairro e cidade.":"Endereço não preenchido"); return; }
     if (!shipping) { toast.error("Selecione uma forma de entrega"); return; }
     if (!Number.isFinite(total) || total <= 0) { toast.error("Valor total inválido"); return; }
 
@@ -186,7 +190,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
       notes: [
         customerCpf ? `CPF: ${customerCpf}` : "",
         customerEmail ? `E-mail: ${customerEmail}` : "",
-        form.payment === "cartao" ? `Cartão: ${cardBrand} ${cardInstallments}x de ${brl(installmentValue)}` : "",
+        form.payment === "cartao" ? (delivery?"Cartão na entrega":`Cartão: ${cardBrand} ${cardInstallments}x de ${brl(installmentValue)}`) : "",
         form.payment === "cartao" && cardFeePct > 0 ? `Taxa ${cardFeePct.toFixed(2)}% (${brl(cardFeeValue)})${cardFeeAbsorbed ? " — absorvida pela loja" : ""}` : "",
         form.notes || "",
       ].filter(Boolean).join("\n"),
@@ -208,6 +212,10 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
         setSubmitting(false);
         window.dispatchEvent(new Event("zappfy:checkout-refresh-stock"));
         return;
+      }
+      if(delivery){
+        toast.error("Não foi possível registrar o pedido. Tente novamente.");
+        setSubmittedProducts(null);setSubmitting(false);return;
       }
       console.error("[checkout] erro ao registrar pedido (seguindo para WhatsApp):", e);
       toast.warning(
@@ -239,7 +247,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
         (form.cep ? `*CEP:* ${form.cep}\n` : "") +
         `*Endereço:* ${form.address}${form.district ? `, ${form.district}` : ""}${form.city ? ` - ${form.city}` : ""}\n` +
         (form.reference ? `*Ponto de referência:* ${form.reference}\n` : "") +
-        `*Forma de pagamento:* ${form.payment === "pix" ? "PIX" : form.payment === "cartao" ? `Cartão ${cardBrand} ${cardInstallments}x` : form.payment === "debito" ? "Cartão de Débito" : "Dinheiro"}` +
+        `*Forma de pagamento:* ${form.payment === "pix" ? "PIX" : form.payment === "cartao" ? (delivery?"Cartão na entrega":`Cartão ${cardBrand} ${cardInstallments}x`) : form.payment === "debito" ? "Cartão de Débito" : "Dinheiro"}` +
         (form.notes ? `\n*Observações:* ${form.notes}` : "")
       : "";
   const waUrl = waNumber ? whatsappLink(waNumber, waMessage) : "";
@@ -252,9 +260,9 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
             <div className="mx-auto grid h-14 w-14 place-items-center rounded-full" style={{ backgroundColor: `${neonColor}26` }}>
               <CheckCircle2 className="h-8 w-8" style={{ color: neonColor }}/>
             </div>
-            <h1 className="mt-4 text-xl font-bold">Pedido enviado com sucesso!</h1>
+            <h1 className="mt-4 text-xl font-bold">{delivery?"Pedido recebido!":"Pedido enviado com sucesso!"}</h1>
             <p className="mt-2 text-sm opacity-70">
-              {waUrl
+              {delivery?"Seu pedido foi registrado e será conferido pela loja.":waUrl
                 ? "Para concluir, envie os dados do pedido para o nosso WhatsApp."
                 : "Em breve entraremos em contato pelo WhatsApp."}
             </p>
@@ -284,7 +292,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
                   <span>Total</span>
                   <span style={{ color: neonColor }}>{brl(total)}</span>
                 </div>
-                {form.payment === "cartao" && (
+                {!delivery && form.payment === "cartao" && (
                   <div className="flex justify-between text-xs opacity-80 pt-1">
                     <span>Parcelamento ({cardBrand})</span>
                     <span>{cardInstallments}x de {brl(installmentValue)}</span>
@@ -304,7 +312,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
                 <svg viewBox="0 0 32 32" className="h-5 w-5" fill="currentColor" aria-hidden="true">
                   <path d="M19.11 17.21c-.3-.15-1.77-.87-2.04-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.95 1.17-.17.2-.35.22-.65.07-.3-.15-1.27-.47-2.42-1.5-.89-.79-1.49-1.77-1.67-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.07-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51l-.57-.01c-.2 0-.52.07-.79.37s-1.05 1.02-1.05 2.49 1.07 2.88 1.22 3.08c.15.2 2.11 3.22 5.11 4.51.72.31 1.27.49 1.71.63.72.23 1.37.2 1.89.12.58-.09 1.77-.72 2.02-1.42.25-.7.25-1.3.17-1.42-.07-.12-.27-.2-.57-.35zM16 3C9.37 3 4 8.37 4 15c0 2.39.69 4.61 1.88 6.49L4 29l7.71-1.86A11.95 11.95 0 0 0 16 27c6.63 0 12-5.37 12-12S22.63 3 16 3z"/>
                 </svg>
-                Enviar pedido pelo WhatsApp
+                {delivery?"Falar com a loja no WhatsApp":"Enviar pedido pelo WhatsApp"}
               </a>
             )}
           </div>
@@ -357,17 +365,23 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl px-4 sm:px-6 py-8">
+      <main className={"mx-auto px-4 sm:px-6 py-8 "+(delivery?"max-w-6xl":"max-w-3xl")}>
         {noProducts ? (
           <div className="p-10 text-center" style={cardStyle}>
             <PackageX className="mx-auto h-10 w-10 opacity-50" />
-            <h2 className="mt-4 font-bold">Nenhum produto disponível</h2>
+            <h2 className="mt-4 font-bold">{delivery?"Cardápio indisponível no momento":"Nenhum produto disponível"}</h2>
             <p className="mt-1 text-sm opacity-70">Volte mais tarde — não há produtos em estoque no momento.</p>
           </div>
         ) : (
         <div className="grid lg:grid-cols-[1fr_320px] gap-6">
           <div className="space-y-3">
-            <div className="p-5" style={cardStyle}>
+            {delivery?<div className="p-4 sm:p-5" style={cardStyle}>
+              <DeliveryCatalog products={availableProducts} cart={cart} onQuantity={(p,delta)=>setCart(lines=>changeCatalogQuantity(lines,p,delta))} disabled={submitting} accent={neonColor} textColor={textColor}/>
+              <div className="mt-5 flex flex-wrap justify-between items-center gap-2 rounded-xl border p-3" style={{borderColor:neonColor+"55"}}>
+                <div><p className="text-xs opacity-70">Subtotal do pedido</p><p className="font-bold text-lg">{brl(productsSubtotal)}</p></div>
+                {cart.length>0&&<a href="#dados-do-pedido" className="rounded-full px-4 py-2.5 text-sm font-semibold" style={{backgroundColor:buttonColor,color:stepBtnText}}>Continuar pedido</a>}
+              </div>
+            </div>:<div className="p-5" style={cardStyle}>
               <div className="flex items-center justify-between mb-3">
                 <div className="text-xs uppercase tracking-wider opacity-60">Seu pedido</div>
                 <Button
@@ -441,8 +455,9 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
                   <p className="text-xs opacity-60">Nenhum produto selecionado.</p>
                 )}
               </div>
-            </div>
+            </div>}
 
+            {delivery&&<div id="dados-do-pedido" className="scroll-mt-4"></div>}
             <StepCard
               n={1} title={settings.checkoutStep1Title || "Dados pessoais"}
               state={step === 1 ? "active" : step > 1 ? "done" : "locked"}
@@ -453,14 +468,14 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
               <div className="grid gap-4">
                 <Field label="Nome completo"><Input value={form.customer} onChange={(e) => setForm({...form, customer: e.target.value})} placeholder="Seu nome"/></Field>
                 <Field label="Telefone (WhatsApp)"><Input value={form.phone} onChange={(e) => setForm({...form, phone: e.target.value})} placeholder="(81) 99999-9999"/></Field>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {!delivery&&<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <Field label="CPF (opcional)">
                     <Input value={form.cpf} onChange={(e) => setForm({...form, cpf: e.target.value})} placeholder="000.000.000-00" inputMode="numeric"/>
                   </Field>
                   <Field label="E-mail (opcional)">
                     <Input type="email" value={form.email} onChange={(e) => setForm({...form, email: e.target.value})} placeholder="voce@email.com"/>
                   </Field>
-                </div>
+                </div>}
                 <div className="flex justify-end pt-2">
                   <Button
                     onClick={() => {
@@ -484,7 +499,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
               onEdit={() => setStep(2)}
             >
               <div className="grid gap-4">
-                <Field label="CEP">
+                <Field label={delivery?"CEP (opcional)":"CEP"}>
                   <Input
                     value={form.cep}
                     onChange={(e) => {
@@ -506,7 +521,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
                   />
                   {cepLoading && <p className="text-[11px] opacity-60 mt-1">Consultando CEP...</p>}
                 </Field>
-                {addressReady && (
+                {(addressReady||delivery) && (
                   <>
                     <Field label="Endereço"><Input value={form.address} onChange={(e) => setForm({...form, address: e.target.value})} placeholder="Rua, número, complemento"/></Field>
                     <Field label="Ponto de referência"><Input value={form.reference} onChange={(e) => setForm({...form, reference: e.target.value})} placeholder="Ex: próximo à padaria, portão azul..."/></Field>
@@ -517,7 +532,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
                     <div>
                       <Label className="text-xs mb-2 block">Forma de entrega <span className="opacity-60">(toque para selecionar)</span></Label>
                       <div className="grid gap-2" role="radiogroup">
-                        {settings.shippingOptions.map((opt) => {
+                        {shippingOptions.map((opt) => {
                           const active = shippingId === opt.id;
                           const Icon = getShippingIcon(opt.icon);
                           return (
@@ -552,7 +567,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
                             </button>
                           );
                         })}
-                        {settings.shippingOptions.length === 0 && (
+                        {shippingOptions.length === 0 && (
                           <p className="text-xs opacity-60">Nenhuma forma de entrega configurada.</p>
                         )}
                       </div>
@@ -562,8 +577,8 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
                 <div className="flex justify-end pt-2">
                   <Button
                     onClick={() => {
-                      if (!addressReady) return toast.error("Informe um CEP válido");
-                      if (!form.address) return toast.error("Preencha o endereço");
+                      if (!delivery && !addressReady) return toast.error("Informe um CEP válido");
+                      if (!form.address.trim() || (delivery&&(!form.district.trim()||!form.city.trim()))) return toast.error(delivery?"Informe endereço, bairro e cidade":"Preencha o endereço");
                       if (!shipping) return toast.error("Selecione uma forma de entrega");
                       setStep(3);
                     }}
@@ -594,7 +609,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
                     ))}
                   </div>
                 </div>
-                {form.payment === "cartao" && (
+                {!delivery && form.payment === "cartao" && (
                   <div className="grid gap-3 rounded-lg p-3" style={{ border: `1px solid ${neonColor}33`, backgroundColor: `${neonColor}08` }}>
                     <div className="grid grid-cols-2 gap-3">
                       <Field label="Bandeira">
@@ -642,7 +657,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
                     </div>
                   </div>
                 )}
-                <Field label="Observações (opcional)"><Textarea value={form.notes} onChange={(e) => setForm({...form, notes: e.target.value})} placeholder="Ex: tocar interfone, troco para R$ 200..."/></Field>
+                <Field label="Observações (opcional)"><Textarea value={form.notes} onChange={(e) => setForm({...form, notes: e.target.value})} placeholder={delivery?"Ex: sem cebola, troco para R$ 50, complemento do pedido...":"Ex: tocar interfone, troco para R$ 200..."}/></Field>
 
                 <div className="flex justify-end pt-2">
                   <Button
@@ -651,7 +666,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
                     className="font-semibold"
                     style={{ backgroundColor: buttonColor, color: stepBtnText, boxShadow: `0 0 20px ${buttonColor}99` }}
                   >
-                    {submitting ? "Enviando..." : (settings.checkoutButtonLabel || settings.checkoutStep3ButtonLabel || "Enviar pedido pelo WhatsApp")}
+                    {submitting ? "Enviando..." : (delivery?"Confirmar pedido":(settings.checkoutButtonLabel || settings.checkoutStep3ButtonLabel || "Enviar pedido pelo WhatsApp"))}
                   </Button>
                 </div>
               </div>
@@ -696,7 +711,7 @@ export function CheckoutView({ products, settings, onSubmit, showBackToPanel = f
                 <span className="font-semibold">Total</span>
                 <span className="font-bold text-lg">{brl(total)}</span>
               </div>
-              {form.payment === "cartao" && (
+              {!delivery && form.payment === "cartao" && (
                 <div className="text-xs text-right opacity-80">
                   ou <span className="font-semibold" style={{ color: neonColor }}>{cardInstallments}x de {brl(installmentValue)}</span> no {cardBrand}
                 </div>

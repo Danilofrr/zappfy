@@ -1514,6 +1514,7 @@ export type Database = {
       }
       settings: {
         Row: {
+          business_segment: string | null
           address: string
           ads_tax_pct: number
           card_fee_mode: string
@@ -1587,6 +1588,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          business_segment?: string | null
           address?: string
           ads_tax_pct?: number
           card_fee_mode?: string
@@ -1659,6 +1661,7 @@ export type Database = {
           whatsapp?: string
         }
         Update: {
+          business_segment?: string | null
           address?: string
           ads_tax_pct?: number
           card_fee_mode?: string

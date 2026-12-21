@@ -1,3 +1,4 @@
+import { isBusinessSegment, readBusinessSegment, type BusinessSegment } from "@/lib/business-segments";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { User } from "@supabase/supabase-js";
@@ -79,6 +80,7 @@ export type AdEntry = {
 export type ShippingOption = { id: string; label: string; price: number; icon?: string };
 
 export type Settings = {
+  businessSegment?: BusinessSegment | null;
   storeName: string;
   whatsapp: string;
   pixKey: string;
@@ -345,6 +347,7 @@ const toMovement = (r: any): StockMovement => ({
 
 
 const toSettings = (r: any): Settings => ({
+  businessSegment: readBusinessSegment(r.business_segment),
   storeName: r.store_name, whatsapp: r.whatsapp ?? "", pixKey: r.pix_key ?? "",
   address: r.address ?? "", deliveryFee: Number(r.delivery_fee),
   deliveryLabel: r.delivery_label ?? "Entrega",
@@ -436,6 +439,7 @@ type Ctx = {
   /** Estorna uma compra: devolve o dinheiro ao caixa e remove as unidades do estoque. */
   reverseStockPurchase: (movementId: string) => Promise<void>;
   updateSettings: (s: Partial<Settings>) => Promise<void>;
+  saveBusinessSegment: (segment: BusinessSegment) => Promise<boolean>;
   resetSeed: () => Promise<void>;
   signOut: () => Promise<void>;
 };
@@ -1335,6 +1339,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       toast.success("Compra estornada");
     },
 
+    async saveBusinessSegment(segment) {
+      // Segment is a presentation preference, never an authorization claim.
+      if (!user || accessStatus !== "ready" || !access?.isOwner || !isBusinessSegment(segment)) return false;
+      const sid = access.storeId;
+      if (activeStoreIdRef.current !== sid) return false;
+      const {data,error} = await supabase.from("settings").update({business_segment:segment})
+        .eq("store_id",sid).select().single();
+      if(error||!data){toast.error(error?.message||"Não foi possível salvar o segmento.");return false;}
+      if(activeStoreIdRef.current===sid)setState(s=>({...s,settings:toSettings(data)}));
+      toast.success("Segmento da loja atualizado");
+      return true;
+    },
     async updateSettings(p) {
       if (!user) return;
       const patch: any = {};

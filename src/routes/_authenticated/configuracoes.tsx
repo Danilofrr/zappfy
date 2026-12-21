@@ -1,3 +1,4 @@
+import { BusinessSegmentSetup } from "@/components/BusinessSegmentSetup";
 import { createFileRoute } from "@tanstack/react-router";
 import { AppShell } from "@/components/AppShell";
 import { useStore, DEFAULT_DELIVERY_TEMPLATE, DEFAULT_MOTOBOY_TEMPLATE } from "@/lib/store";
@@ -49,7 +50,7 @@ function diagnosticVars(storeName: string) {
 }
 
 function Page() {
-  const { state, updateSettings, resetSeed } = useStore();
+  const { state, updateSettings, resetSeed, access } = useStore();
   const publicBaseUrl = usePublicBaseUrl();
   const [f, setF] = useState(state.settings);
   const [sender, setSender] = useState<SenderInfo>(() => getSenderInfo());
@@ -103,6 +104,7 @@ function Page() {
       }
     >
       <ProfileCard />
+      {access?.isOwner && <div className="mt-6"><BusinessSegmentSetup key={access.storeId} /></div>}
       <div className="mt-6">
         <ChangePasswordCard />
       </div>

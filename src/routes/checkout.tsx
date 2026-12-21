@@ -1,3 +1,4 @@
+import { readBusinessSegment } from "@/lib/business-segments";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { z } from "zod";
@@ -42,6 +43,7 @@ function toProduct(r: any): Product {
 
 function toSettings(r: any): Settings {
   return {
+    businessSegment:readBusinessSegment(r.business_segment),
     storeName: r.store_name ?? "Loja",
     whatsapp: r.whatsapp ?? "",
     pixKey: r.pix_key ?? "",
