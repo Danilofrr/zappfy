@@ -1,3 +1,4 @@
+import { readDeliveryConfig } from "@/lib/segment-operations";
 import { readBusinessSegment } from "@/lib/business-segments";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -93,6 +94,7 @@ function toSettings(r: any): Settings {
   return {
     ...emptySettings,
     businessSegment:readBusinessSegment(r.business_segment),
+    deliveryConfig:readDeliveryConfig(r.delivery_config),deliveryOpen:r.delivery_open!==false,
     storeName: r.store_name ?? "Loja",
     whatsapp: r.whatsapp ?? "",
     pixKey: r.pix_key ?? "",
@@ -186,10 +188,8 @@ function PublicCheckout() {
 
         const productRows = Array.isArray(payload?.products) ? payload.products : [];
         setProducts(productRows.map(toProduct));
-        if (initial) {
-          setSettings(toSettings(settingsRow));
-          ready = true;
-        }
+        setSettings(toSettings(settingsRow));
+        if (initial) ready = true;
       } catch (error) {
         console.error("[checkout] erro ao atualizar disponibilidade", error);
         if (!cancelled && initial) setError("Não foi possível carregar a loja.");

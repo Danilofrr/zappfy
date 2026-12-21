@@ -169,7 +169,9 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
     { to: "/financeiro", label: "Financeiro", icon: Wallet },
   ].filter((item) => canSeeNavItem(item.to)).map(item=>({...item,label:segment==="delivery"&&item.to==="/produtos"?"Cardápio":item.label}));
 
-  const visibleGroups = (personal ? personalGroups : navGroups)
+  const advancedLabel=segment==='delivery'?'Cozinha e operação':segment==='barbershop'?'Agenda e serviços':segment==='supermarket'?'PDV e validade':segment==='clothing'?'PDV e grade':null;
+  const businessGroups=advancedLabel&&access?.isOwner?navGroups.map((g,i)=>i===0?{...g,items:[g.items[0],{to:'/operacao',label:advancedLabel,icon:segment==='barbershop'?CalendarClock:segment==='delivery'?ListChecks:ShoppingCart},...g.items.slice(1)]}:g):navGroups;
+  const visibleGroups = (personal ? personalGroups : businessGroups)
     .map((group) => ({ ...group, items: group.items.filter((item) => !personal ? canSeeNavItem(item.to) : canUsePersonal).map(item=>personal?item:{...item,label:segmentNavLabel(segment,item.to,item.label)}) }))
     .filter((group) => group.items.length > 0);
 
