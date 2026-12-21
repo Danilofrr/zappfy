@@ -40,6 +40,7 @@ import { normalizePaymentBreakdown, paymentMethodLabel } from "@/lib/order-payme
 import { clearCourierSession, getCourierSession } from "@/lib/courier-session";
 import { rememberEntregasPwa } from "@/lib/entregas-pwa";
 import { CourierDeliveryMap } from "@/components/CourierDeliveryMap";
+import { compareRouteStops } from "@/lib/delivery-route-planner";
 import { openShippingLabels } from "@/lib/shipping-labels";
 
 export const Route = createFileRoute("/entregas-zappfy/$storeSlug/")({
@@ -76,6 +77,9 @@ type Delivery = {
   courier_token: string;
   status: string;
   scheduled_for: string | null;
+  route_group_id?: string | null;
+  route_name?: string | null;
+  route_position?: number | null;
   accepted_at: string | null;
   completed_at: string | null;
   created_at: string;
@@ -705,6 +709,19 @@ function CentralPage() {
   }
 
   const todayKey = brazilDateKey();
+  const [routeFilter, setRouteFilter] = useState("all");
+  const routeOptions = useMemo(() => {
+    const groups = new Map<string,{id:string;name:string;date:string|null;count:number}>();
+    for (const d of available) {
+      if (!d.route_group_id || (!isMapPendingDelivery(d.status) && d.scheduled_for !== todayKey)) continue;
+      const existing = groups.get(d.route_group_id);
+      if (existing) existing.count++;
+      else groups.set(d.route_group_id, {id:d.route_group_id,name:d.route_name || "Rota",date:d.scheduled_for,count:1});
+    }
+    return [...groups.values()].sort((a,b)=>(a.date || "").localeCompare(b.date || "") || a.name.localeCompare(b.name,"pt-BR"));
+  }, [available,todayKey]);
+  const selectedRoute = routeFilter === "all" || routeFilter === "individual" || routeOptions.some(r=>r.id===routeFilter) ? routeFilter : "all";
+  const filteredAvailable = useMemo(()=>available.filter(d=>selectedRoute==="all" || (selectedRoute==="individual"? !d.route_group_id : d.route_group_id===selectedRoute)),[available,selectedRoute]);
   const mapCount = available.filter((d) => isMapPendingDelivery(d.status)).length;
 
   const deliveriesInProgress = useMemo(
@@ -721,12 +738,19 @@ function CentralPage() {
       return 4;
     };
 
-    return [...available].sort((a, b) => {
-      const byPriority = priority(a) - priority(b);
+    return [...filteredAvailable].sort((a, b) => {
+      const pa = priority(a), pb = priority(b);
+      // Active delivery always stays visible first; planned pending deliveries honor their sequence.
+      if (pa === 0 || pb === 0) return pa - pb || compareRouteStops(a,b);
+      if (pa <= 2 && pb <= 2) {
+        if (!!a.route_group_id !== !!b.route_group_id) return a.route_group_id ? -1 : 1;
+        if (a.route_group_id && b.route_group_id) return compareRouteStops(a,b);
+      }
+      const byPriority = pa - pb;
       if (byPriority !== 0) return byPriority;
-      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      return compareRouteStops(a,b);
     });
-  }, [available]);
+  }, [filteredAvailable]);
   const extraLoadQuantity = useMemo(
     () => inventoryItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0),
     [inventoryItems],
@@ -1361,10 +1385,19 @@ function CentralPage() {
           </Button>
         </section>
 
+        {routeOptions.length > 0 && (
+          <section className="mb-3 flex flex-wrap items-center gap-3 rounded-2xl border p-3" style={{background:theme.card_color,borderColor:theme.card_border_color}}>
+            <div className="min-w-0 flex-1"><p className="text-sm font-bold" style={{color:theme.title_color}}>🛵 Minhas rotas</p><p className="text-xs opacity-65">Selecione uma rota para ver apenas suas paradas na ordem definida pela loja.</p></div>
+            <select aria-label="Filtrar por rota" value={selectedRoute} onChange={e=>setRouteFilter(e.target.value)} className="min-w-0 max-w-full rounded-xl border px-3 py-2 text-sm font-semibold" style={{background:theme.card_color,color:theme.title_color,borderColor:theme.card_border_color}}>
+              <option value="all">Todas as entregas</option><option value="individual">Entregas avulsas</option>
+              {routeOptions.map(r=><option key={r.id} value={r.id}>{r.name} · {r.date ? formatCentralScheduledDate(r.date) : "Sem data"} ({r.count})</option>)}
+            </select>
+          </section>
+        )}
         {activeView === "map" ? (
           <div className="overflow-hidden rounded-3xl border p-2 sm:p-3" style={{ borderColor: theme.card_border_color, background: theme.card_color }}>
             <CourierDeliveryMap
-              deliveries={available}
+              deliveries={filteredAvailable}
               storeSlug={storeSlug}
               onOpenDeliveries={() => setActiveView("deliveries")}
               theme={{
@@ -1386,10 +1419,10 @@ function CentralPage() {
                 <div className="text-[10px] font-bold uppercase tracking-[0.14em] opacity-45">Operação</div>
                 <h2 className="text-lg font-black tracking-tight" style={{ color: theme.title_color }}>Minhas entregas</h2>
               </div>
-              <div className="text-xs opacity-50">{available.length} {available.length === 1 ? "pedido" : "pedidos"}</div>
+              <div className="text-xs opacity-50">{filteredAvailable.length} {filteredAvailable.length === 1 ? "pedido" : "pedidos"}</div>
             </div>
 
-            {available.length === 0 ? (
+            {filteredAvailable.length === 0 ? (
               <div className="flex min-h-[300px] flex-col items-center justify-center p-8 text-center" style={cardStyle}>
                 <div className="mb-4 grid h-16 w-16 place-items-center rounded-3xl" style={{ background: `${theme.button_color}12`, color: colorMode === "light" ? "#087a3c" : theme.button_color }}>
                   <Package className="h-7 w-7" />
@@ -1457,6 +1490,9 @@ function CentralPage() {
                           <div className="shrink-0 text-right text-[11px] opacity-45">{formatRelative(d.created_at)}</div>
                         </div>
 
+                        {d.route_group_id && (
+                          <div className="mt-3 flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold" style={{borderColor:theme.card_border_color,color:theme.title_color}}><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full" style={{background:theme.button_color,color:theme.button_text_color}}>{d.route_position}</span><span>Parada {d.route_position} · {d.route_name || "Rota planejada"}</span></div>
+                        )}
                         {d.scheduled_for && (
                           <div className="mt-3 flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs" style={{ borderColor: isScheduledForFuture ? `${theme.button_color}55` : theme.card_border_color, background: isScheduledForFuture ? `${theme.button_color}0f` : (colorMode === "light" ? "#f7faf8" : `${theme.background_color}55`) }}>
                             <CalendarDays className="mt-0.5 h-4 w-4 shrink-0" style={{ color: isScheduledForFuture ? (colorMode === "light" ? "#087a3c" : theme.button_color) : theme.icon_color }} />
@@ -1579,7 +1615,7 @@ function CentralPage() {
                       </div>
 
                       <div className="border-t p-3 sm:p-4" style={{ borderColor: theme.card_border_color, background: colorMode === "light" ? "#f8faf9" : `${theme.background_color}42` }}>
-                        <div className="grid grid-cols-3 gap-2">
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                           <a
                             href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addr)}`}
                             target="_blank"
@@ -1587,8 +1623,9 @@ function CentralPage() {
                             className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border text-xs font-bold transition hover:-translate-y-0.5"
                             style={{ borderColor: theme.card_border_color, background: theme.card_color, color: theme.title_color }}
                           >
-                            <Navigation className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Rota</span><span className="sm:hidden">Mapa</span>
+                            <Navigation className="h-3.5 w-3.5" /> Maps
                           </a>
+                          <a href={`https://www.waze.com/ul?q=${encodeURIComponent(addr + ", Brasil")}&navigate=yes`} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border text-xs font-bold" style={{borderColor:theme.card_border_color,background:theme.card_color,color:theme.title_color}}><Navigation className="h-3.5 w-3.5"/> Waze</a>
                           <a
                             href={`https://wa.me/${normalizeBrazilWhatsAppPhone(d.order.phone)}`}
                             target="_blank"

@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { AppShell } from "@/components/AppShell";
@@ -879,9 +879,9 @@ function MotoboysPage() {
       title="Motoboys"
       subtitle="Controle de carga, estoque móvel, histórico de entregas, acessos e Central de Entregas"
       actions={
-        <Button onClick={openCreate}>
+        <div className="flex flex-wrap gap-2"><Button variant="outline" asChild><Link to="/rotas"><RouteIcon className="mr-1 h-4 w-4" /> Planejar rotas</Link></Button><Button onClick={openCreate}>
           <Plus className="mr-1 h-4 w-4" /> Novo motoboy
-        </Button>
+        </Button></div>
       }
     >
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-5">
