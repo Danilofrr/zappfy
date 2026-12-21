@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { getCourierSession } from "@/lib/courier-session";
 import { orderShortNumber } from "@/lib/tracking";
+import { compareRouteStops } from "@/lib/delivery-route-planner";
 import type { CourierDeliveryMapProps, CourierMapDelivery } from "@/components/CourierDeliveryMap";
 
 type Precision = "exact" | "street" | "district" | "city";
@@ -532,7 +533,11 @@ export function CourierDeliveryMapClient({
     [mapDeliveries, points],
   );
 
+  const hasPlannedRoute = mapDeliveries.some(delivery=>!!delivery.route_group_id);
   const ordered = useMemo(() => {
+    if (resolved.some(({delivery})=>delivery.route_group_id)) {
+      return [...resolved].sort((a,b)=>compareRouteStops(a.delivery,b.delivery));
+    }
     if (resolved.length <= 1 || !currentLocation) return resolved;
     const remaining = [...resolved];
     const result: typeof resolved = [];
@@ -561,6 +566,16 @@ export function CourierDeliveryMapClient({
   }, [ordered, currentLocation]);
 
   function openCompleteRoute() {
+    if (hasPlannedRoute) {
+      const routeStops = [...mapDeliveries].sort(compareRouteStops).filter(d=>d.order.address && d.order.city).slice(0,4);
+      if (!routeStops.length) return;
+      const stops = routeStops.map(d=>deliveryAddress(d)+", Brasil");
+      const params = new URLSearchParams({api:"1",destination:stops[stops.length-1],travelmode:"driving"});
+      if (currentLocation) params.set("origin",`${currentLocation.lat},${currentLocation.lng}`);
+      if (stops.length>1) params.set("waypoints",stops.slice(0,-1).join("|"));
+      window.open(`https://www.google.com/maps/dir/?${params.toString()}`,"_blank","noopener,noreferrer");
+      return;
+    }
     if (ordered.length === 0) return;
     const routeStops = ordered.slice(0, 10);
     const destinationEntry = routeStops[routeStops.length - 1];
@@ -747,12 +762,12 @@ export function CourierDeliveryMapClient({
             <Marker
               key={delivery.id}
               position={[point.lat, point.lng]}
-              icon={numberedIcon(index + 1, routeColor, point.precision !== "exact")}
+              icon={numberedIcon(delivery.route_position ?? index + 1, routeColor, point.precision !== "exact")}
             >
               <Popup>
                 <div style={{ minWidth: 190 }}>
                   <strong>
-                    {index + 1}. {delivery.order.customer}
+                    {delivery.route_position ?? index + 1}. {delivery.order.customer}
                   </strong>
                   <div style={{ fontSize: 12, marginTop: 4 }}>
                     Pedido #{orderShortNumber(delivery.order.id)}
@@ -794,10 +809,10 @@ export function CourierDeliveryMapClient({
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="font-bold" style={{ color: theme.titleColor }}>
-              {currentLocation ? "Rota sugerida por proximidade" : "Sequência dos pedidos"}
+              {hasPlannedRoute ? "Sequência definida pela loja" : currentLocation ? "Rota sugerida por proximidade" : "Sequência dos pedidos"}
             </div>
             <div className="mt-1 text-xs opacity-70">
-              {currentLocation
+              {hasPlannedRoute ? "As paradas seguem a sequência definida no planejamento da loja." : currentLocation
                 ? "A ordem abaixo começa pelos destinos mais próximos da sua posição atual."
                 : "Ative sua localização para eu sugerir a sequência mais próxima para começar."}
             </div>
@@ -829,7 +844,7 @@ export function CourierDeliveryMapClient({
                     color: theme.buttonTextColor,
                   }}
                 >
-                  {index + 1}
+                  {delivery.route_position ?? index + 1}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center justify-between gap-1">
@@ -878,13 +893,13 @@ export function CourierDeliveryMapClient({
         <div className="mt-4 grid gap-2 sm:grid-cols-2">
           <Button
             type="button"
-            disabled={ordered.length === 0}
+            disabled={hasPlannedRoute ? !mapDeliveries.some(d=>d.order.address && d.order.city) : ordered.length === 0}
             onClick={openCompleteRoute}
             className="font-semibold shadow-sm"
             style={{ background: theme.buttonColor, color: theme.buttonTextColor }}
           >
             <Navigation className="mr-2 h-4 w-4" />
-            Abrir rota completa no Google Maps
+            {hasPlannedRoute ? "Abrir próximas paradas no Google Maps" : "Abrir rota completa no Google Maps"}
           </Button>
           {onOpenDeliveries && (
             <Button
@@ -899,13 +914,14 @@ export function CourierDeliveryMapClient({
           )}
         </div>
 
-        {ordered.length > 10 && (
+        {hasPlannedRoute && mapDeliveries.length > 4 && <p className="mt-2 text-[11px] opacity-60">O Google Maps abre até 4 próximas paradas por vez; as demais continuam na Central.</p>}
+        {!hasPlannedRoute && ordered.length > 10 && (
           <div className="mt-2 text-[11px] opacity-60">
             O Google Maps será aberto com os 10 primeiros destinos da sequência. Os demais continuam
             visíveis aqui no mapa.
           </div>
         )}
-        {currentLocation && ordered.length > 1 && (
+        {!hasPlannedRoute && currentLocation && ordered.length > 1 && (
           <div className="mt-2 text-[11px] opacity-60">
             A sugestão usa proximidade geográfica para organizar a sequência. Pinos laranja são
             aproximados; o Google Maps recebe o endereço escrito para tentar refinar a rota.

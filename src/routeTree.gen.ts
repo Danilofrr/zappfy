@@ -36,6 +36,7 @@ import { Route as AuthenticatedPersonalizarCheckoutRouteImport } from './routes/
 import { Route as AuthenticatedPedidosRouteImport } from './routes/_authenticated/pedidos'
 import { Route as AuthenticatedPessoalRouteImport } from './routes/_authenticated/pessoal'
 import { Route as AuthenticatedMotoboysRouteImport } from './routes/_authenticated/motoboys'
+import { Route as AuthenticatedRotasRouteImport } from './routes/_authenticated/rotas'
 import { Route as AuthenticatedMinhaAssinaturaRouteImport } from './routes/_authenticated/minha-assinatura'
 import { Route as AuthenticatedMetasRouteImport } from './routes/_authenticated/metas'
 import { Route as AuthenticatedIntegracoesRouteImport } from './routes/_authenticated/integracoes'
@@ -206,6 +207,11 @@ const AuthenticatedPessoalRoute = AuthenticatedPessoalRouteImport.update({
 const AuthenticatedMotoboysRoute = AuthenticatedMotoboysRouteImport.update({
   id: '/motoboys',
   path: '/motoboys',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedRotasRoute = AuthenticatedRotasRouteImport.update({
+  id: '/rotas',
+  path: '/rotas',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedMinhaAssinaturaRoute =
@@ -413,6 +419,7 @@ export interface FileRoutesByFullPath {
   '/metas': typeof AuthenticatedMetasRoute
   '/minha-assinatura': typeof AuthenticatedMinhaAssinaturaRoute
   '/motoboys': typeof AuthenticatedMotoboysRoute
+  '/rotas': typeof AuthenticatedRotasRoute
   '/pedidos': typeof AuthenticatedPedidosRoute
   '/pessoal': typeof AuthenticatedPessoalRoute
   '/personalizar-checkout': typeof AuthenticatedPersonalizarCheckoutRoute
@@ -472,6 +479,7 @@ export interface FileRoutesByTo {
   '/metas': typeof AuthenticatedMetasRoute
   '/minha-assinatura': typeof AuthenticatedMinhaAssinaturaRoute
   '/motoboys': typeof AuthenticatedMotoboysRoute
+  '/rotas': typeof AuthenticatedRotasRoute
   '/pedidos': typeof AuthenticatedPedidosRoute
   '/pessoal': typeof AuthenticatedPessoalRoute
   '/personalizar-checkout': typeof AuthenticatedPersonalizarCheckoutRoute
@@ -534,6 +542,7 @@ export interface FileRoutesById {
   '/_authenticated/metas': typeof AuthenticatedMetasRoute
   '/_authenticated/minha-assinatura': typeof AuthenticatedMinhaAssinaturaRoute
   '/_authenticated/motoboys': typeof AuthenticatedMotoboysRoute
+  '/_authenticated/rotas': typeof AuthenticatedRotasRoute
   '/_authenticated/pedidos': typeof AuthenticatedPedidosRoute
   '/_authenticated/pessoal': typeof AuthenticatedPessoalRoute
   '/_authenticated/personalizar-checkout': typeof AuthenticatedPersonalizarCheckoutRoute
@@ -598,6 +607,7 @@ export interface FileRouteTypes {
     | '/metas'
     | '/minha-assinatura'
     | '/motoboys'
+    | '/rotas'
     | '/pedidos'
     | '/pessoal'
     | '/personalizar-checkout'
@@ -657,6 +667,7 @@ export interface FileRouteTypes {
     | '/metas'
     | '/minha-assinatura'
     | '/motoboys'
+    | '/rotas'
     | '/pedidos'
     | '/pessoal'
     | '/personalizar-checkout'
@@ -718,6 +729,7 @@ export interface FileRouteTypes {
     | '/_authenticated/metas'
     | '/_authenticated/minha-assinatura'
     | '/_authenticated/motoboys'
+    | '/_authenticated/rotas'
     | '/_authenticated/pedidos'
     | '/_authenticated/pessoal'
     | '/_authenticated/personalizar-checkout'
@@ -974,6 +986,13 @@ declare module '@tanstack/react-router' {
       path: '/motoboys'
       fullPath: '/motoboys'
       preLoaderRoute: typeof AuthenticatedMotoboysRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/rotas': {
+      id: '/_authenticated/rotas'
+      path: '/rotas'
+      fullPath: '/rotas'
+      preLoaderRoute: typeof AuthenticatedRotasRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/minha-assinatura': {
@@ -1255,6 +1274,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedMetasRoute: typeof AuthenticatedMetasRoute
   AuthenticatedMinhaAssinaturaRoute: typeof AuthenticatedMinhaAssinaturaRoute
   AuthenticatedMotoboysRoute: typeof AuthenticatedMotoboysRoute
+  AuthenticatedRotasRoute: typeof AuthenticatedRotasRoute
   AuthenticatedPedidosRoute: typeof AuthenticatedPedidosRoute
   AuthenticatedPessoalRoute: typeof AuthenticatedPessoalRoute
   AuthenticatedPersonalizarCheckoutRoute: typeof AuthenticatedPersonalizarCheckoutRoute
@@ -1285,6 +1305,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedMetasRoute: AuthenticatedMetasRoute,
   AuthenticatedMinhaAssinaturaRoute: AuthenticatedMinhaAssinaturaRoute,
   AuthenticatedMotoboysRoute: AuthenticatedMotoboysRoute,
+  AuthenticatedRotasRoute: AuthenticatedRotasRoute,
   AuthenticatedPedidosRoute: AuthenticatedPedidosRoute,
   AuthenticatedPessoalRoute: AuthenticatedPessoalRoute,
   AuthenticatedPersonalizarCheckoutRoute:

@@ -20,7 +20,7 @@ export const TEAM_PERMISSION_OPTIONS: Array<{
   sensitive?: boolean;
 }> = [
   { key: "orders", label: "Pedidos", description: "Ver e gerenciar pedidos, clientes e status.", path: "/pedidos" },
-  { key: "couriers", label: "Motoboys", description: "Central de motoboys, carga, entregas e agendamentos.", path: "/motoboys" },
+  { key: "couriers", label: "Motoboys", description: "Central de motoboys, carga, rotas, entregas e agendamentos.", path: "/motoboys" },
   { key: "tracking", label: "Rastreamento", description: "Acompanhar o rastreamento das entregas.", path: "/rastreamento" },
   { key: "checkout", label: "Checkout", description: "Acessar a personalização e o link público do checkout.", path: "/personalizar-checkout" },
   { key: "inventory", label: "Estoque", description: "Consultar quantidades disponíveis, sem preços e sem edição.", path: "/produtos" },
@@ -41,7 +41,7 @@ export function permissionForPath(pathname: string): TeamPermission | "owner" | 
   if (pathname.startsWith("/rastreamento")) return "tracking";
   if (pathname.startsWith("/produtos") || pathname.startsWith("/compras")) return "inventory";
   if (pathname.startsWith("/trocas")) return "returns";
-  if (pathname.startsWith("/motoboys")) return "couriers";
+  if (pathname.startsWith("/motoboys") || pathname.startsWith("/rotas")) return "couriers";
   if (
     pathname.startsWith("/por-produto") ||
     pathname.startsWith("/indicadores") ||

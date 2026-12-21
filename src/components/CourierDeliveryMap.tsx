@@ -6,6 +6,9 @@ export type CourierMapDelivery = {
   tracking_code: string;
   status: string;
   scheduled_for: string | null;
+  route_group_id?: string | null;
+  route_name?: string | null;
+  route_position?: number | null;
   delivery_latitude?: number | null;
   delivery_longitude?: number | null;
   delivery_geocoded_address?: string | null;
