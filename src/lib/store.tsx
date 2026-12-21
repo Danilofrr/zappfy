@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { User } from "@supabase/supabase-js";
 import { toast } from "sonner";
 import { dateOnlyToLocalDate } from "@/lib/format";
-import { lookupStoreAccess, recoverVerifiedAccess, type StoreAccess, type VerifiedStoreAccess } from "@/lib/store-access";
+import { lookupStoreAccess, recoverVerifiedAccess, selectAccessibleStore, type StoreAccess, type VerifiedStoreAccess } from "@/lib/store-access";
 export type { StoreAccess } from "@/lib/store-access";
 
 export type Product = {
@@ -515,12 +515,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const resolveStoreId = useCallback(async (preferredStoreId: string | null) => {
-    // O guard de rotas e o servidor ainda validam a loja selecionada.
-    if (preferredStoreId) return preferredStoreId;
-
+    // A preferência pode pertencer a um login anterior. Valide-a na lista autenticada.
     const { data, error } = await (supabase as any).rpc("list_my_accessible_stores");
     if (error || !Array.isArray(data)) throw error ?? new Error("Lista de lojas indisponível");
-    const selected = data.find((store: any) => store.is_default) ?? data[0];
+    const selected = selectAccessibleStore(data as Array<{id:string;is_default?:boolean;is_owner?:boolean}>, preferredStoreId);
     return (selected?.id ?? null) as string | null;
   }, []);
 
@@ -700,8 +698,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       activeStoreIdRef.current = resolvedStoreId;
       setActiveStoreId(resolvedStoreId);
     }
-    if (resolvedStoreId) {
-      try { localStorage.setItem(ACTIVE_STORE_KEY, resolvedStoreId); } catch {}
+    try {
+      if (resolvedStoreId) localStorage.setItem(ACTIVE_STORE_KEY, resolvedStoreId);
+      else localStorage.removeItem(ACTIVE_STORE_KEY);
+    } catch {}
+    if (!resolvedStoreId) {
+      loadSeq.current += 1;
+      clearAccess();
+      setAccessStatus("denied");
+      setLoading(false);
+      return;
     }
 
     const key = `${userId}:${resolvedStoreId ?? userId}`;
@@ -714,7 +720,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     } finally {
       if (loadingFor.current === inFlight) loadingFor.current = null;
     }
-  }, [loadAll, resolveStoreId]);
+  }, [loadAll, resolveStoreId, clearAccess]);
 
   useEffect(() => {
     let mounted = true;

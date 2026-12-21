@@ -6,6 +6,7 @@ import { PedidosSchedulingEnhancer } from "@/components/PedidosSchedulingEnhance
 import { PedidosMelhorEnvioEnhancer } from "@/components/PedidosMelhorEnvioEnhancer";
 import { firstAllowedPath, permissionForPath } from "@/lib/team-permissions";
 import { useStore } from "@/lib/store";
+import { selectAccessibleStore } from "@/lib/store-access";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -48,10 +49,7 @@ export const Route = createFileRoute("/_authenticated")({
           if (typeof window !== "undefined") remembered = localStorage.getItem("zappfy.active_store_id");
         } catch {}
 
-        const selected =
-          accessibleStores.find((store: any) => store.id === remembered) ??
-          accessibleStores.find((store: any) => store.is_default) ??
-          accessibleStores[0];
+        const selected = selectAccessibleStore(accessibleStores as Array<{id:string;is_default?:boolean;is_owner?:boolean;permissions?:string[]}>,remembered);
 
         if (selected?.id) {
           try {

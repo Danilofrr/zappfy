@@ -10,6 +10,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useStore } from "@/lib/store";
+import { selectAccessibleStore } from "@/lib/store-access";
 
 export type Store = {
   id: string;
@@ -67,9 +68,15 @@ export function ActiveStoreProvider({ children }: { children: ReactNode }) {
   // Garante uma loja ativa válida quando a lista carrega.
   useEffect(() => {
     if (!stores.length) return;
+    // A resolução principal valida o ID antes de carregar os dados.
+    const remembered = typeof window !== "undefined" ? (() => { try { return localStorage.getItem(ACTIVE_STORE_KEY); } catch { return null; } })() : null;
+    if (remembered && remembered !== activeStoreId && stores.some(s=>s.id===remembered)) {
+      setActiveStoreId(remembered);
+      return;
+    }
     const valid = stores.find((s) => s.id === activeStoreId);
     if (valid) return;
-    const fallback = stores.find((s) => s.is_default) ?? stores[0];
+    const fallback = selectAccessibleStore(stores, activeStoreId)!;
     setActiveStoreId(fallback.id);
     try {
       localStorage.setItem(ACTIVE_STORE_KEY, fallback.id);

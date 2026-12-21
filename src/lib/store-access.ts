@@ -98,3 +98,14 @@ export function recoverVerifiedAccess(
       now - previous.verifiedAt >= 60_000) return null;
   return previous.access;
 }
+
+/** A remembered store is only a preference, never proof of access. */
+export function selectAccessibleStore<T extends { id: string; is_default?: boolean; is_owner?: boolean }>(
+  stores: readonly T[], preferred: string | null,
+): T | undefined {
+  return stores.find(s => s.id === preferred)
+    ?? stores.find(s => s.is_owner === true && s.is_default)
+    ?? stores.find(s => s.is_owner === true)
+    ?? stores.find(s => s.is_default)
+    ?? stores[0];
+}
