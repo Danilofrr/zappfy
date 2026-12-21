@@ -205,3 +205,16 @@ export function buildAutomaticRoutes(stops:RouteStop[], capacities:number[]):Aut
       gpsCount:entries.filter(p=>p.quality==="gps").length,municipalCount:entries.filter(p=>p.quality==="municipality").length,unknownCount:entries.filter(p=>p.quality==="unknown").length};
   });
 }
+
+/** Put a courier in a route slot. If already selected, exchange the two slots
+ * instead of creating a duplicate or silently removing an existing courier.
+ * Route capacities and planned stop lists belong to their slots.
+ */
+export function assignCourierSlot(ids: readonly string[], index: number, courierId: string): string[] {
+  const next = [...ids];
+  if (!Number.isInteger(index) || index < 0 || index >= next.length || !courierId || next[index] === courierId) return next;
+  const previousIndex = next.indexOf(courierId);
+  if (previousIndex >= 0) next[previousIndex] = next[index];
+  next[index] = courierId;
+  return next;
+}

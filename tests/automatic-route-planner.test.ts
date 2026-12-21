@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { balancedCounts, buildAutomaticRoutes, chooseOrders, filterStopsByDate, orderDateRange, shiftDateKey } from "../src/lib/automatic-route-planner.ts";
+import { assignCourierSlot, balancedCounts, buildAutomaticRoutes, chooseOrders, filterStopsByDate, orderDateRange, shiftDateKey } from "../src/lib/automatic-route-planner.ts";
 import type { RouteStop } from "../src/lib/delivery-route-planner.ts";
 
 function stop(id:string,city:string|null,district="Centro",date="2026-12-20T15:00:00Z"):RouteStop {
@@ -65,4 +65,22 @@ test("cidades homônimas sem UF e sem evidência não recebem coordenada falsa",
   assert.equal(routes[0].unknownCount,2);
   const explicit=buildAutomaticRoutes([stop("a","Paulista - PE"),stop("b","Paulista - PB")],[1,1]);
   assert.equal(explicit.reduce((n,r)=>n+r.municipalCount,0),2);
+});
+
+test("trocar Ronald do entregador 3 para o 1 preserva todos os motoboys sem duplicidade",()=>{
+  const original=["adeildo","roberto","ronald"];
+  const result=assignCourierSlot(original,0,"ronald");
+  assert.deepEqual(result,["ronald","roberto","adeildo"]);
+  assert.deepEqual(original,["adeildo","roberto","ronald"]);
+  assert.deepEqual(assignCourierSlot(result,2,"ronald"),original);
+  assert.equal(new Set(result).size,3);
+});
+test("as setas trocam posições vizinhas e uma nova escolha substitui apenas sua posição",()=>{
+  const ids=["a","b","c"];
+  assert.deepEqual(assignCourierSlot(ids,1,"c"),["a","c","b"]);
+  assert.deepEqual(assignCourierSlot(ids,1,"d"),["a","d","c"]);
+  assert.deepEqual(assignCourierSlot(ids,1,"b"),ids);
+  assert.deepEqual(assignCourierSlot(ids,-1,"c"),ids);
+  assert.deepEqual(assignCourierSlot(ids,3,"c"),ids);
+  assert.deepEqual(assignCourierSlot(ids,0,""),ids);
 });
