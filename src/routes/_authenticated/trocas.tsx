@@ -16,7 +16,8 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { Plus, Trash2, AlertTriangle, Pencil, Search, User, Package, Loader2, Bike, MapPin, CalendarDays } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useOperationalScope, useOperationalQuery, useCourierList, readOperationalRpc } from "@/lib/operational-queries";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/trocas")({
@@ -109,73 +110,65 @@ function mergeReturnRow(previous: ReturnRow, next: ReturnRow): ReturnRow {
   return { ...next, linked_order: next.linked_order ?? (previous.order_id === next.order_id ? previous.linked_order : null) };
 }
 
+const emptyReturns: ReturnRow[] = [];
+const emptyCouriers: CourierOption[] = [];
+const emptyAssignments: Record<string, ReturnDeliveryAssignment> = {};
+
 function TrocasPage() {
   const { state, user, access, updateProduct, updateOrderStatus, retryAccess } = useStore();
   const { activeStoreId } = useActiveStore();
-  const [rows, setRows] = useState<ReturnRow[]>([]);
+  const scope = useOperationalScope("returns");
+  const returnsQuery = useOperationalQuery<ReturnRow[]>(scope, "returns", async (s, signal) => {
+    const readReturns = (selection: string) => (supabase.from("returns" as any) as any)
+      .select(selection)
+      .or(`store_id.eq.${s.storeId},and(store_id.is.null,user_id.eq.${s.userId})`)
+      .order("return_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .abortSignal(signal);
+    let result = await readReturns(returnSelect);
+    if (result.error && !signal.aborted) result = await readReturns("*");
+    if (result.error) throw result.error;
+    if (!Array.isArray(result.data)) throw new Error("Resposta inválida ao carregar trocas");
+    return result.data as ReturnRow[];
+  }, { refreshOnMount: true, interval: 30_000 });
+  const couriersQuery = useCourierList<CourierOption>(scope);
+  const assignmentsQuery = useOperationalQuery<Record<string, ReturnDeliveryAssignment>>(scope, "return-assignments", async (s, signal) => {
+    const assignments = await readOperationalRpc<ReturnDeliveryAssignment[]>("list_return_delivery_assignments", { _store_id: s.storeId }, signal);
+    const result: Record<string, ReturnDeliveryAssignment> = {};
+    assignments.forEach(a => { if (a.return_id) result[a.return_id] = a; });
+    return result;
+  }, { refreshOnMount: true, interval: 30_000 });
+  const rows = returnsQuery.data ?? emptyReturns;
+  const couriers = useMemo(() => (couriersQuery.data ?? emptyCouriers).filter(x => x.active !== false), [couriersQuery.data]);
+  const assignments = assignmentsQuery.data ?? emptyAssignments;
+  const setRows = returnsQuery.patch;
+  const setAssignments = assignmentsQuery.patch;
+  const rowsReady = returnsQuery.data !== undefined;
+  const rowsMessage = returnsQuery.isError ? "Não foi possível carregar as trocas. Tente novamente." : "Carregando trocas e devoluções…";
+  const assignmentsReady = assignmentsQuery.data !== undefined;
+
   const [tab, setTab] = useState<"cliente" | "fornecedor">("cliente");
   const [datePreset, setDatePreset] = useState<ReturnDatePreset>("all");
   const [dateStart, setDateStart] = useState("");
   const [dateEnd, setDateEnd] = useState("");
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<ReturnRow | null>(null);
-  const [couriers, setCouriers] = useState<CourierOption[]>([]);
-  const [assignments, setAssignments] = useState<Record<string, ReturnDeliveryAssignment>>({});
   const [dispatching, setDispatching] = useState<ReturnRow | null>(null);
   const [dispatchCourierId, setDispatchCourierId] = useState("");
   const [dispatchDate, setDispatchDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [dispatchSaving, setDispatchSaving] = useState(false);
-  const loadSequence = useRef(0);
-
   async function load() {
-    if (!user) return;
-    const storeId = activeStoreId ?? user.id;
-    const seq = ++loadSequence.current;
-
-    const readReturns = (selection: string) => (supabase.from("returns" as any) as any)
-      .select(selection)
-      .or(`store_id.eq.${storeId},and(store_id.is.null,user_id.eq.${user.id})`)
-      .order("return_date", { ascending: false })
-      .order("created_at", { ascending: false })
-      .order("id", { ascending: false });
-
-    const [returnsRes, couriersRes, assignmentsRes] = await Promise.all([
-      (async () => {
-        // Uses the existing FK and RLS; if the join is unavailable, retain the normal list and use the authorized store snapshot.
-        const result = await readReturns(returnSelect);
-        return result.error ? await readReturns("*") : result;
-      })(),
-      (supabase as any).rpc("list_couriers_for_store", { _store_id: storeId }),
-      (supabase as any).rpc("list_return_delivery_assignments", { _store_id: storeId }),
-    ]);
-
-    if (seq !== loadSequence.current) return;
-    if (returnsRes.data) setRows(returnsRes.data as ReturnRow[]);
-    if (Array.isArray(couriersRes.data)) setCouriers((couriersRes.data as CourierOption[]).filter((x) => x.active !== false));
-
-    if (Array.isArray(assignmentsRes.data)) {
-      const next: Record<string, ReturnDeliveryAssignment> = {};
-      (assignmentsRes.data as ReturnDeliveryAssignment[]).forEach((assignment) => {
-        if (assignment.return_id) next[assignment.return_id] = assignment;
-      });
-      setAssignments(next);
-    }
+    await Promise.all([returnsQuery.refreshAfterWrite(), assignmentsQuery.refreshAfterWrite(), couriersQuery.refresh()]);
+    returnsQuery.invalidate("courier-loads", "courier-history", "order-assignments");
   }
-  useEffect(() => {
-    setRows([]);
-    setCouriers([]);
-    setAssignments({});
-    void load();
-    return () => { loadSequence.current += 1; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id, activeStoreId]);
 
   // Atualiza a aba de Trocas e Devoluções assim que o motoboy finalizar.
   // A gravação do status "resolvido" é feita no banco de dados, em uma
   // transação com a conclusão da entrega. O realtime só atualiza a tela.
   useEffect(() => {
-    if (!user?.id) return;
-    const storeId = activeStoreId ?? user.id;
+    if (!scope) return;
+    const storeId = scope.storeId;
     const channel = supabase
       .channel(`after-sales-completion-${storeId}`)
       .on(
@@ -220,21 +213,10 @@ function TrocasPage() {
       )
       .subscribe();
 
-    // Fallback para conexões sem eventos Realtime e para a volta ao app.
-    const refreshVisible = () => {
-      if (document.visibilityState === "visible") void load();
-    };
-    const timer = window.setInterval(refreshVisible, 30_000);
-    window.addEventListener("focus", refreshVisible);
-    document.addEventListener("visibilitychange", refreshVisible);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("focus", refreshVisible);
-      document.removeEventListener("visibilitychange", refreshVisible);
-      void supabase.removeChannel(channel);
-    };
+    // React Query cuida da atualização periódica e da volta ao app, sem consultas duplicadas.
+    return () => { void supabase.removeChannel(channel); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id, activeStoreId]);
+  }, [scope?.userId, scope?.storeId, scope?.key[3]]);
 
   const byStatus = useMemo(() => ({
     parado: rows.filter((r) => r.status === "parado_loja"),
@@ -327,6 +309,7 @@ function TrocasPage() {
       toast.error("Esta troca/devolução precisa estar vinculada a um pedido para usar o endereço do cliente.");
       return;
     }
+    if (!assignmentsReady || couriersQuery.data === undefined) return toast.info("Aguarde o carregamento dos motoboys e das atribuições.");
     const current = assignments[row.id];
     setDispatching(row);
     setDispatchCourierId(current?.courier_id || "");
@@ -370,16 +353,23 @@ function TrocasPage() {
       title="Trocas e Devoluções"
       subtitle="Gestão de produtos devolvidos e trocas"
       actions={
-        <Button onClick={() => { setEditing(null); setOpen(true); }}><Plus className="h-4 w-4 mr-1" />Nova troca/devolução</Button>
+        <Button disabled={!rowsReady} onClick={() => { setEditing(null); setOpen(true); }}><Plus className="h-4 w-4 mr-1" />Nova troca/devolução</Button>
       }
     >
+      {!rowsReady && <div className="mb-4 flex items-center gap-2 rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground" role="status">
+        {!returnsQuery.isError && <Loader2 className="h-4 w-4 animate-spin text-primary" />}
+        {rowsMessage}
+        {returnsQuery.isError && <Button size="sm" variant="outline" onClick={() => void returnsQuery.refresh()}>Tentar novamente</Button>}
+      </div>}
+      {rowsReady && returnsQuery.isFetching && <p role="status" className="mb-3 text-xs text-muted-foreground">Atualizando registros…</p>}
+      {rowsReady && returnsQuery.isError && <p role="status" className="mb-3 text-xs text-destructive">Não foi possível atualizar. Exibindo os últimos registros carregados. <button className="underline" onClick={() => void returnsQuery.refresh()}>Tentar novamente</button></p>}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
-        <KPI label="Parado na Loja" value={brl(byStatus.parado.reduce((s, r) => s + Number(r.value_at_risk), 0))} hint={`${byStatus.parado.length} item(s) aguardando envio`} tone="warning" neon="251 191 36" />
-        <KPI label="Com Fornecedor" value={brl(byStatus.fornec.reduce((s, r) => s + Number(r.value_at_risk), 0))} hint={`${byStatus.fornec.length} item(s) em trânsito/análise`} tone="info" neon="56 189 248" />
-        <KPI label="Prejuízo (Perdido)" value={brl(byStatus.perdido.reduce((s, r) => s + Number(r.value_at_risk), 0))} hint={`${byStatus.perdido.length} produto(s) fora da prateleira`} tone="bad" neon="244 63 94" />
+        <KPI label="Parado na Loja" value={!rowsReady ? "—" : brl(byStatus.parado.reduce((s, r) => s + Number(r.value_at_risk), 0))} hint={!rowsReady ? "Aguardando dados" : `${byStatus.parado.length} item(s) aguardando envio`} tone="warning" neon="251 191 36" />
+        <KPI label="Com Fornecedor" value={!rowsReady ? "—" : brl(byStatus.fornec.reduce((s, r) => s + Number(r.value_at_risk), 0))} hint={!rowsReady ? "Aguardando dados" : `${byStatus.fornec.length} item(s) em trânsito/análise`} tone="info" neon="56 189 248" />
+        <KPI label="Prejuízo (Perdido)" value={!rowsReady ? "—" : brl(byStatus.perdido.reduce((s, r) => s + Number(r.value_at_risk), 0))} hint={!rowsReady ? "Aguardando dados" : `${byStatus.perdido.length} produto(s) fora da prateleira`} tone="bad" neon="244 63 94" />
         <KPI
           label={<span className="flex items-center gap-1"><AlertTriangle className="h-3 w-3 text-warning" />Margem em Risco</span>}
-          value={brl(margemRisco)}
+          value={!rowsReady ? "—" : brl(margemRisco)}
           hint="Lucro que pode deixar de ser realizado"
           tone="warning"
           neon="167 139 250"
@@ -418,10 +408,10 @@ function TrocasPage() {
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Button variant={tab === "cliente" ? "default" : "outline"} size="sm" onClick={() => setTab("cliente")}>
-          Trocas de Clientes ({periodRows.filter((r) => r.type === "cliente").length})
+          Trocas de Clientes ({rowsReady ? periodRows.filter((r) => r.type === "cliente").length : "—"})
         </Button>
         <Button variant={tab === "fornecedor" ? "default" : "outline"} size="sm" onClick={() => setTab("fornecedor")}>
-          Devoluções ao Fornecedor ({periodRows.filter((r) => r.type === "fornecedor").length})
+          Devoluções ao Fornecedor ({rowsReady ? periodRows.filter((r) => r.type === "fornecedor").length : "—"})
         </Button>
         <span className="ml-auto text-xs text-muted-foreground">Mais recentes primeiro</span>
       </div>
@@ -466,7 +456,7 @@ function TrocasPage() {
               {filtered.length === 0 && (
                 <tr>
                   <td colSpan={tab === "cliente" ? 7 : 5} className="px-4 py-10 text-center text-muted-foreground">
-                    {datePreset === "all" ? "Nenhum registro ainda." : "Nenhum registro encontrado neste período."}
+                    {!rowsReady ? rowsMessage : datePreset === "all" ? "Nenhum registro ainda." : "Nenhum registro encontrado neste período."}
                   </td>
                 </tr>
               )}
@@ -532,7 +522,7 @@ function TrocasPage() {
                             </div>
                           </div>
                         ) : (
-                          <span className="text-xs text-muted-foreground">Não enviado</span>
+                          <span className="text-xs text-muted-foreground">{assignmentsReady ? "Não enviado" : assignmentsQuery.isError ? "Indisponível" : "Carregando…"}</span>
                         )}
                       </td>
                     )}
@@ -597,7 +587,7 @@ function TrocasPage() {
         <div className="divide-y divide-border 2xl:hidden">
           {filtered.length === 0 && (
             <div className="px-4 py-10 text-center text-sm text-muted-foreground">
-              {datePreset === "all" ? "Nenhum registro ainda." : "Nenhum registro encontrado neste período."}
+              {!rowsReady ? rowsMessage : datePreset === "all" ? "Nenhum registro ainda." : "Nenhum registro encontrado neste período."}
             </div>
           )}
 
@@ -639,7 +629,7 @@ function TrocasPage() {
                       {resolution.label}
                     </span>
                     <span className="rounded-full border border-border bg-secondary/30 px-2 py-1 text-[10px] text-muted-foreground">
-                      Motoboy: {assignment?.courier_name || "Não enviado"}
+                      Motoboy: {assignment?.courier_name || (assignmentsReady ? "Não enviado" : assignmentsQuery.isError ? "Indisponível" : "Carregando…")}
                     </span>
                   </div>
                 )}

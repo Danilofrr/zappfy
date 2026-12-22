@@ -73,6 +73,7 @@ import zappfyLabelLogo from "@/assets/zappfy-logo-label.png";
 import motoboyLabelIcon from "@/assets/motoboy-icon.png";
 
 import { useEffect, useMemo, useState, Fragment } from "react";
+import { useOperationalScope, useOperationalQuery, useCourierList, readOperationalRpc } from "@/lib/operational-queries";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { toast } from "sonner";
 import { getSenderInfo } from "@/lib/sender-info";
@@ -182,6 +183,9 @@ function formatScheduledDeliveryDate(value: string | null | undefined) {
   return new Date(`${value}T12:00:00`).toLocaleDateString("pt-BR");
 }
 
+const emptyOrderAssignments: DeliveryAssignment[] = [];
+const emptyOrderCouriers: { id: string; name: string; active: boolean }[] = [];
+
 function PedidosPage() {
   const { state, loading, addOrder, updateOrder, updateOrderStatus, deleteOrder, hasPermission, access } = useStore();
   const { activeStoreId } = useActiveStore();
@@ -190,8 +194,15 @@ function PedidosPage() {
   const publicBaseUrl = usePublicBaseUrl();
   const [editing, setEditing] = useState<Order | null>(null);
   const [motoboyFor, setMotoboyFor] = useState<Order | null>(null);
-  const [assignments, setAssignments] = useState<DeliveryAssignment[]>([]);
-  const [couriers, setCouriers] = useState<{ id: string; name: string; active: boolean }[]>([]);
+  const operationalScope = useOperationalScope("orders");
+  const assignmentsQuery = useOperationalQuery<DeliveryAssignment[]>(operationalScope, "order-assignments", (s, signal) =>
+    readOperationalRpc<DeliveryAssignment[]>("list_order_assignments", { _store_id: s.storeId }, signal),
+    { refreshOnMount: true, interval: 60_000 });
+  const couriersQuery = useCourierList<{ id: string; name: string; active: boolean }>(operationalScope);
+  const assignments = assignmentsQuery.data ?? emptyOrderAssignments;
+  const couriers = useMemo(() => (couriersQuery.data ?? emptyOrderCouriers).filter(x => x.active), [couriersQuery.data]);
+  const assignmentsReady = assignmentsQuery.data !== undefined;
+
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [assignOpen, setAssignOpen] = useState(false);
   const [targetCourier, setTargetCourier] = useState("");
@@ -199,35 +210,26 @@ function PedidosPage() {
   const [courierFilter, setCourierFilter] = useState("all");
 
   async function loadDeliveryAssignments() {
-    if (!activeStoreId) return;
-    const [{ data: a }, { data: c }] = await Promise.all([
-      (supabase as any).rpc("list_order_assignments", { _store_id: activeStoreId }),
-      (supabase as any).rpc("list_couriers_for_store", { _store_id: activeStoreId }),
-    ]);
-    setAssignments(Array.isArray(a) ? a : []);
-    setCouriers((Array.isArray(c) ? c : []).filter((x: any) => x.active));
+    await assignmentsQuery.refreshAfterWrite();
+    assignmentsQuery.invalidate("courier-loads", "courier-history", "courier-inventory", "return-assignments");
   }
 
   useEffect(() => {
-    loadDeliveryAssignments();
-    if (!activeStoreId) return;
+    if (!operationalScope) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleRefresh = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => { void assignmentsQuery.refresh(); }, 350);
+    };
     const channel = supabase
-      .channel(`pedidos_carga_${activeStoreId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "delivery_tracking",
-          filter: `store_id=eq.${activeStoreId}`,
-        },
-        loadDeliveryAssignments,
-      )
+      .channel(`pedidos_carga_${operationalScope.storeId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "delivery_tracking", filter: `store_id=eq.${operationalScope.storeId}` }, scheduleRefresh)
       .subscribe();
     return () => {
-      supabase.removeChannel(channel);
+      if (timer) clearTimeout(timer);
+      void supabase.removeChannel(channel);
     };
-  }, [activeStoreId]);
+  }, [operationalScope?.userId, operationalScope?.storeId, operationalScope?.key[3]]);
 
   const assignmentByOrder = useMemo(
     () => new Map(assignments.map((a) => [a.order_id, a])),
@@ -236,6 +238,7 @@ function PedidosPage() {
 
   async function assignSelected() {
     if (!activeStoreId || !targetCourier || selected.size === 0) return;
+    if (!assignmentsReady || !couriersQuery.data) return toast.info("Aguarde a atualização das atribuições.");
     if (!assignmentDate || assignmentDate < deliveryDateKey()) {
       toast.error("Escolha hoje ou uma data futura para a entrega");
       return;
@@ -1182,7 +1185,7 @@ function PedidosPage() {
                     </div>
                     <div className="mt-1 text-xs">
                       <Bike className="mr-1 inline h-3.5 w-3.5" />
-                      {assignmentByOrder.get(o.id)?.courier_name || "Não atribuído"}
+                      {assignmentByOrder.get(o.id)?.courier_name || (assignmentsReady ? "Não atribuído" : assignmentsQuery.isError ? "Indisponível" : "Carregando…")}
                       {assignmentByOrder.get(o.id)?.scheduled_for && (
                         <span className="ml-2 inline-flex items-center rounded-full border border-primary/20 bg-primary/5 px-2 py-0.5 text-[10px] font-medium text-primary">
                           <CalendarIcon className="mr-1 h-3 w-3" />
@@ -1319,7 +1322,7 @@ function PedidosPage() {
                           <td className="px-2 py-3 truncate">{o.district}</td>
                           <td className="px-2 py-3 text-xs">
                             <div className="truncate">
-                              {assignmentByOrder.get(o.id)?.courier_name || "Não atribuído"}
+                              {assignmentByOrder.get(o.id)?.courier_name || (assignmentsReady ? "Não atribuído" : assignmentsQuery.isError ? "Indisponível" : "Carregando…")}
                             </div>
                             {assignmentByOrder.get(o.id)?.scheduled_for && (
                               <div className="mt-0.5 truncate text-[10px] font-medium text-primary">
