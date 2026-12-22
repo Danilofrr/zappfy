@@ -59,6 +59,7 @@ import {
 import { toast } from "sonner";
 import { useActiveStore } from "@/lib/active-store";
 import { useStore } from "@/lib/store";
+import { useOperationalScope, useOperationalQuery, useCourierList, readOperationalRpc } from "@/lib/operational-queries";
 import type { CourierLoad } from "@/lib/delivery-load";
 import { brl } from "@/lib/format";
 import { formatPaymentBreakdown, sumPaymentBreakdowns } from "@/lib/order-payments";
@@ -259,11 +260,14 @@ const paymentRecordForDelivery = (delivery: any) => {
   return delivery?.order || {};
 };
 
+const emptyCouriers: Courier[] = [];
+const emptyLoads: CourierLoad[] = [];
+const emptyInventory: CourierInventoryItem[] = [];
+const emptyHistory: Record<string, CourierHistory> = {};
+
 function MotoboysPage() {
   const { activeStoreId, activeStore } = useActiveStore();
   const { state } = useStore();
-  const [list, setList] = useState<Courier[]>([]);
-  const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Courier | null>(null);
   const [resetting, setResetting] = useState<Courier | null>(null);
@@ -277,7 +281,6 @@ function MotoboysPage() {
     active: true,
   });
   const [saving, setSaving] = useState(false);
-  const [loads, setLoads] = useState<CourierLoad[]>([]);
   const [detail, setDetail] = useState<any>(null);
   const [detailCourier, setDetailCourier] = useState<Courier | null>(null);
   const { tab } = Route.useSearch();
@@ -290,12 +293,8 @@ function MotoboysPage() {
   const [period, setPeriod] = useState<PeriodKey>("today");
   const [customFrom, setCustomFrom] = useState(() => toDateInput(new Date()));
   const [customTo, setCustomTo] = useState(() => toDateInput(new Date()));
-  const [historyByCourier, setHistoryByCourier] = useState<Record<string, CourierHistory>>({});
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [motoboyFee, setMotoboyFee] = useState(0);
   const [loadView, setLoadView] = useState<"operation" | "available" | "offline">("operation");
 
-  const [inventoryRows, setInventoryRows] = useState<CourierInventoryItem[]>([]);
   const [inventoryCourier, setInventoryCourier] = useState<Courier | null>(null);
   const [inventoryMovements, setInventoryMovements] = useState<InventoryMovement[]>([]);
   const [inventorySaving, setInventorySaving] = useState(false);
@@ -326,10 +325,112 @@ function MotoboysPage() {
     return `${range.start.toLocaleDateString("pt-BR")} até ${range.end.toLocaleDateString("pt-BR")}`;
   }, [period, range]);
 
-  const courierIdsKey = useMemo(
-    () => list.map((courier) => courier.id).sort().join("|"),
-    [list],
-  );
+  const scope = useOperationalScope("couriers");
+  const showLoad = activeTab === "load";
+  const couriersQuery = useCourierList<Courier>(scope, showLoad || activeTab === "access");
+  const loadQuery = useOperationalQuery<CourierLoad[]>(scope, "courier-loads", (s, signal) =>
+    readOperationalRpc<CourierLoad[]>("get_courier_loads", { _store_id: s.storeId }, signal),
+    { enabled: showLoad, refreshOnMount: true, interval: 60_000 });
+  const inventoryQuery = useOperationalQuery<CourierInventoryItem[]>(scope, "courier-inventory", (s, signal) =>
+    readOperationalRpc<CourierInventoryItem[]>("list_courier_inventory", { _store_id: s.storeId }, signal),
+    { enabled: showLoad, refreshOnMount: true, interval: 60_000 });
+  const feeQuery = useOperationalQuery<number>(scope, "courier-fee", async (s, signal) => {
+    const { data, error } = await (supabase as any).from("settings").select("motoboy_fee")
+      .eq("store_id", s.storeId).maybeSingle().abortSignal(signal);
+    if (error) throw error;
+    return Number(data?.motoboy_fee || 0);
+  }, { enabled: showLoad });
+  const start = range.start.toISOString(), end = range.end.toISOString();
+  const historyQuery = useOperationalQuery<Record<string, CourierHistory>>(scope, "courier-history", async (s, signal) => {
+    const rows = await readOperationalRpc<any[]>("get_courier_history_period", {
+      _store_id: s.storeId, _start: start, _end: end,
+    }, signal);
+      const result: Record<string, CourierHistory> = {};
+
+      rows.forEach((row: any) => {
+        const orders = Array.isArray(row?.orders) ? row.orders : [];
+        const eventsInPeriod = Array.isArray(row?.events) ? row.events : [];
+
+        const deliveryByOrderId = new Map<string, any>(
+          orders.map((delivery: any) => [
+            String(delivery?.order?.id || delivery?.order_id || ""),
+            delivery,
+          ]),
+        );
+
+        const failedOrders = eventsInPeriod
+          .filter((event: any) => event.event_type === "delivery_failed")
+          .map((event: any) => {
+            const orderId = String(event?.order_id || "");
+            const delivery = deliveryByOrderId.get(orderId);
+            const metadata =
+              event?.metadata && typeof event.metadata === "object" ? event.metadata : {};
+            const order = delivery?.order || {
+              id: orderId,
+              customer: metadata.customer || "Cliente não informado",
+              phone: metadata.phone || "",
+              address: metadata.address || "",
+              district: metadata.district || "",
+              city: metadata.city || "",
+              total: Number(metadata.order_total || 0),
+              payment: metadata.payment || "",
+              items: Array.isArray(metadata.items) ? metadata.items : [],
+            };
+
+            return {
+              ...event,
+              order,
+              reason: metadata.reason || delivery?.failure_reason || "Não entregue",
+              canReassign: metadata.can_reassign === true,
+              failureKind: metadata.kind || "delivery_failed",
+            };
+          });
+
+        const deliveryOrders = orders.filter(
+          (delivery: any) => (delivery?.operation_type || "delivery") === "delivery",
+        );
+        const exchangeOrders = orders.filter(
+          (delivery: any) => delivery?.operation_type === "exchange",
+        );
+        const returnOrders = orders.filter(
+          (delivery: any) => delivery?.operation_type === "return",
+        );
+
+        result[String(row.courier_id)] = {
+          raw: row,
+          deliveredOrders: orders,
+          deliveryOrders,
+          exchangeOrders,
+          returnOrders,
+          deliveredProducts: deliveryOrders.reduce(
+            (sum: number, delivery: any) => sum + totalItems(delivery.order?.items),
+            0,
+          ),
+          failed: failedOrders.length,
+          failedOrders,
+          returned: eventsInPeriod.filter((event: any) => event.event_type === "returned").length,
+          transportedValue: deliveryOrders.reduce(
+            (sum: number, delivery: any) => sum + Number(delivery.order?.total || 0),
+            0,
+          ),
+          eventsInPeriod,
+        };
+      });
+
+
+    return result;
+  }, { enabled: showLoad, params: [start, end], refreshOnMount: true, interval: 60_000 });
+
+  const list = couriersQuery.data ?? emptyCouriers;
+  const loads = loadQuery.data ?? emptyLoads;
+  const inventoryRows = inventoryQuery.data ?? emptyInventory;
+  const historyByCourier = historyQuery.data ?? emptyHistory;
+  const motoboyFee = feeQuery.data ?? 0;
+  const historyReady = historyQuery.data !== undefined;
+  const inventoryReady = inventoryQuery.data !== undefined;
+  const loading = showLoad ? loadQuery.loading || couriersQuery.loading : couriersQuery.loading;
+  const loadingError = showLoad ? (loadQuery.data === undefined && loadQuery.isError) || (couriersQuery.data === undefined && couriersQuery.isError) : couriersQuery.data === undefined && couriersQuery.isError;
+  const historyLoading = historyQuery.isFetching;
 
   const inventoryByCourier = useMemo(() => {
     const map: Record<string, CourierInventoryItem[]> = {};
@@ -405,180 +506,21 @@ function MotoboysPage() {
   );
 
   async function loadInventory() {
-    if (!activeStoreId) {
-      setInventoryRows([]);
-      return;
-    }
-    const { data, error } = await (supabase as any).rpc("list_courier_inventory", {
-      _store_id: activeStoreId,
-    });
-    if (error) {
-      console.error(error);
-      return;
-    }
-    setInventoryRows(Array.isArray(data) ? data : []);
+    await inventoryQuery.refreshAfterWrite();
   }
 
-  async function load(showLoading = true) {
-    if (!activeStoreId) {
-      setList([]);
-      setLoads([]);
-      setInventoryRows([]);
-      setMotoboyFee(0);
-      setLoading(false);
-      return;
+  async function load(afterWrite = false) {
+    if (afterWrite) {
+      // Inactive views are marked stale; mounted views update without hiding cards.
+      couriersQuery.invalidate("courier-loads", "courier-history", "courier-inventory", "order-assignments", "return-assignments");
+      await Promise.all([couriersQuery.refreshAfterWrite(), loadQuery.refreshAfterWrite(), inventoryQuery.refreshAfterWrite(), historyQuery.refreshAfterWrite()]);
+    } else {
+      await Promise.all([couriersQuery.refresh(), loadQuery.refresh(), inventoryQuery.refresh(), feeQuery.refresh()]);
     }
-
-    if (showLoading) setLoading(true);
-
-    const [
-      { data, error },
-      { data: loadData, error: loadError },
-      { data: inventoryData, error: inventoryError },
-    ] = await Promise.all([
-      (supabase as any).rpc("list_couriers_for_store", { _store_id: activeStoreId }),
-      (supabase as any).rpc("get_courier_loads", { _store_id: activeStoreId }),
-      (supabase as any).rpc("list_courier_inventory", { _store_id: activeStoreId }),
-    ]);
-
-    if (showLoading) {
-      const { data: feeSettings, error: feeError } = await (supabase as any)
-        .from("settings")
-        .select("motoboy_fee")
-        .eq("store_id", activeStoreId)
-        .maybeSingle();
-      if (feeError) console.error("Erro ao carregar taxa do motoboy", feeError);
-      setMotoboyFee(Number(feeSettings?.motoboy_fee || 0));
-    }
-
-    if (error) {
-      console.error("Erro ao carregar motoboys", error);
-      if (showLoading) toast.error(error.message);
-    }
-    if (loadError) {
-      console.error("Erro ao carregar carga dos motoboys", loadError);
-      if (showLoading) toast.error(loadError.message);
-    }
-    if (inventoryError) console.error("Erro ao carregar estoque móvel", inventoryError);
-
-    if (!error) setList((data as Courier[]) || []);
-    if (!loadError) setLoads(Array.isArray(loadData) ? loadData : []);
-    if (!inventoryError) setInventoryRows(Array.isArray(inventoryData) ? inventoryData : []);
-
-    if (showLoading) setLoading(false);
   }
 
-  useEffect(() => {
-    if (!activeStoreId) return;
-
-    // Realtime é a fonte principal. O polling vira apenas uma rede de segurança,
-    // evitando quatro consultas pesadas a cada 15 segundos.
-    const interval = window.setInterval(() => {
-      if (document.visibilityState === "visible") void load(false);
-    }, 60000);
-
-    return () => window.clearInterval(interval);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeStoreId]);
-
-  async function loadHistory(showLoading = true) {
-    if (!activeStoreId || !courierIdsKey) {
-      setHistoryByCourier({});
-      return;
-    }
-
-    if (showLoading) setHistoryLoading(true);
-
-    try {
-      const { data, error } = await (supabase as any).rpc("get_courier_history_period", {
-        _store_id: activeStoreId,
-        _start: range.start.toISOString(),
-        _end: range.end.toISOString(),
-      });
-      if (error) throw error;
-
-      const rows = Array.isArray(data) ? data : [];
-      const result: Record<string, CourierHistory> = {};
-
-      rows.forEach((row: any) => {
-        const orders = Array.isArray(row?.orders) ? row.orders : [];
-        const eventsInPeriod = Array.isArray(row?.events) ? row.events : [];
-
-        const deliveryByOrderId = new Map<string, any>(
-          orders.map((delivery: any) => [
-            String(delivery?.order?.id || delivery?.order_id || ""),
-            delivery,
-          ]),
-        );
-
-        const failedOrders = eventsInPeriod
-          .filter((event: any) => event.event_type === "delivery_failed")
-          .map((event: any) => {
-            const orderId = String(event?.order_id || "");
-            const delivery = deliveryByOrderId.get(orderId);
-            const metadata =
-              event?.metadata && typeof event.metadata === "object" ? event.metadata : {};
-            const order = delivery?.order || {
-              id: orderId,
-              customer: metadata.customer || "Cliente não informado",
-              phone: metadata.phone || "",
-              address: metadata.address || "",
-              district: metadata.district || "",
-              city: metadata.city || "",
-              total: Number(metadata.order_total || 0),
-              payment: metadata.payment || "",
-              items: Array.isArray(metadata.items) ? metadata.items : [],
-            };
-
-            return {
-              ...event,
-              order,
-              reason: metadata.reason || delivery?.failure_reason || "Não entregue",
-              canReassign: metadata.can_reassign === true,
-              failureKind: metadata.kind || "delivery_failed",
-            };
-          });
-
-        const deliveryOrders = orders.filter(
-          (delivery: any) => (delivery?.operation_type || "delivery") === "delivery",
-        );
-        const exchangeOrders = orders.filter(
-          (delivery: any) => delivery?.operation_type === "exchange",
-        );
-        const returnOrders = orders.filter(
-          (delivery: any) => delivery?.operation_type === "return",
-        );
-
-        result[String(row.courier_id)] = {
-          raw: row,
-          deliveredOrders: orders,
-          deliveryOrders,
-          exchangeOrders,
-          returnOrders,
-          deliveredProducts: deliveryOrders.reduce(
-            (sum: number, delivery: any) => sum + totalItems(delivery.order?.items),
-            0,
-          ),
-          failed: failedOrders.length,
-          failedOrders,
-          returned: eventsInPeriod.filter((event: any) => event.event_type === "returned").length,
-          transportedValue: deliveryOrders.reduce(
-            (sum: number, delivery: any) => sum + Number(delivery.order?.total || 0),
-            0,
-          ),
-          eventsInPeriod,
-        };
-      });
-
-      setHistoryByCourier(result);
-    } catch (error: any) {
-      console.error("Erro ao carregar histórico resumido dos motoboys", error);
-      if (showLoading) {
-        toast.error(error?.message || "Não foi possível carregar o histórico dos motoboys");
-      }
-    } finally {
-      if (showLoading) setHistoryLoading(false);
-    }
+  async function loadHistory() {
+    await historyQuery.refresh();
   }
 
   async function loadInventoryMovements(courierId: string) {
@@ -596,32 +538,20 @@ function MotoboysPage() {
   }
 
   useEffect(() => {
-    void load();
-  }, [activeStoreId]);
-
-  useEffect(() => {
-    if (activeTab !== "load" || !courierIdsKey) return;
-    void loadHistory();
-    // Só recarrega quando muda a lista real de motoboys ou o período.
-    // Atualizações de online/offline não disparam histórico completo novamente.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, activeStoreId, courierIdsKey, period, customFrom, customTo]);
-
-  useEffect(() => {
-    if (!activeStoreId) return;
+    if (!scope || (!showLoad && activeTab !== "access")) return;
 
     let operationalTimer: ReturnType<typeof setTimeout> | null = null;
     let historyTimer: ReturnType<typeof setTimeout> | null = null;
 
     const scheduleOperationalRefresh = () => {
       if (operationalTimer) clearTimeout(operationalTimer);
-      operationalTimer = setTimeout(() => void load(false), 350);
+      operationalTimer = setTimeout(() => { void couriersQuery.refresh(); if (showLoad) void loadQuery.refresh(); }, 350);
     };
 
     const scheduleHistoryRefresh = () => {
       if (historyTimer) clearTimeout(historyTimer);
       historyTimer = setTimeout(() => {
-        if (activeTab === "load" && courierIdsKey) void loadHistory(false);
+        if (showLoad) void historyQuery.refresh();
       }, 500);
     };
 
@@ -648,7 +578,7 @@ function MotoboysPage() {
           table: "courier_inventory",
           filter: `store_id=eq.${activeStoreId}`,
         },
-        () => void loadInventory(),
+        () => void inventoryQuery.refresh(),
       )
       .on(
         "postgres_changes",
@@ -668,7 +598,7 @@ function MotoboysPage() {
       supabase.removeChannel(channel);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeStoreId, activeTab, courierIdsKey, period, customFrom, customTo]);
+  }, [scope?.userId, scope?.storeId, scope?.key[3], activeTab, start, end]);
 
   async function openLoad(c: Courier) {
     if (!activeStoreId) return;
@@ -740,7 +670,7 @@ function MotoboysPage() {
         toast.success("Motoboy cadastrado com sucesso");
       }
       setOpen(false);
-      await load();
+      await load(true);
     } catch (error: any) {
       toast.error(error?.message || "Não foi possível salvar o motoboy");
     } finally {
@@ -761,7 +691,7 @@ function MotoboysPage() {
     });
     if (error) return toast.error(error.message);
     toast.success(c.active ? "Motoboy desativado" : "Motoboy ativado");
-    load();
+    void load(true);
   }
 
   async function remove(c: Courier) {
@@ -940,8 +870,7 @@ function MotoboysPage() {
               <Button
                 variant="outline"
                 onClick={async () => {
-                  await load();
-                  await loadHistory();
+                  await Promise.all([load(), loadHistory()]);
                 }}
                 disabled={loading || historyLoading}
               >
@@ -992,10 +921,13 @@ function MotoboysPage() {
               <Clock3 className="h-4 w-4 text-primary" /> Período selecionado:{" "}
               <b className="text-foreground">{periodLabel}</b>
               {historyLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+              {historyQuery.isError && <span role="status" className="text-destructive">Não foi possível atualizar o histórico. <button className="underline" onClick={() => void loadHistory()}>Tentar novamente</button></span>}
             </div>
           </section>
 
-          {loading ? (
+          {loadingError ? (
+            <div role="alert" className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">Não foi possível carregar os motoboys. <Button size="sm" variant="outline" onClick={() => void load()}>Tentar novamente</Button></div>
+          ) : loading ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" /> Carregando motoboys…
             </div>
@@ -1196,7 +1128,7 @@ function MotoboysPage() {
                         </div>
                         <div className="rounded-xl border border-primary/30 bg-primary/5 p-3">
                           <Boxes className="mb-1 h-4 w-4 text-primary" />
-                          <div className="text-xl font-bold text-primary">{mobileQty}</div>
+                          <div className="text-xl font-bold text-primary">{inventoryReady ? mobileQty : "—"}</div>
                           <div className="text-[11px] text-muted-foreground">estoque móvel</div>
                         </div>
                       </div>
@@ -1207,12 +1139,12 @@ function MotoboysPage() {
                             <Boxes className="h-4 w-4 text-primary" /> Produtos que está levando
                           </div>
                           <span className="text-xs font-semibold text-primary">
-                            {brl(mobileValue)}
+                            {inventoryReady ? brl(mobileValue) : "—"}
                           </span>
                         </div>
                         {mobileStock.length === 0 ? (
                           <p className="text-xs text-muted-foreground">
-                            Nenhum produto extra registrado com este motoboy.
+                            {inventoryReady ? "Nenhum produto extra registrado com este motoboy." : inventoryQuery.isError ? "Estoque móvel indisponível." : "Carregando estoque móvel…"}
                           </p>
                         ) : (
                           <div className="space-y-1.5">
@@ -1243,6 +1175,7 @@ function MotoboysPage() {
                           <Button
                             className="mt-3 w-full"
                             size="sm"
+                            disabled={!inventoryReady}
                             onClick={() => openInventory(courier)}
                           >
                             <Boxes className="mr-1 h-4 w-4" /> Gerenciar estoque móvel
@@ -1256,32 +1189,32 @@ function MotoboysPage() {
                       <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
                         <div className="rounded-lg border bg-background/40 p-2.5">
                           <CheckCircle2 className="mb-1 h-4 w-4 text-primary" />
-                          <div className="text-lg font-black">{deliveredCount}</div>
+                          <div className="text-lg font-black">{historyReady ? (deliveredCount) : "—"}</div>
                           <div className="text-[10px] text-muted-foreground">entregas</div>
                         </div>
                         <div className="rounded-lg border border-violet-500/25 bg-violet-500/5 p-2.5">
                           <RefreshCw className="mb-1 h-4 w-4 text-violet-400" />
-                          <div className="text-lg font-black text-violet-400">{exchangeCount}</div>
+                          <div className="text-lg font-black text-violet-400">{historyReady ? (exchangeCount) : "—"}</div>
                           <div className="text-[10px] text-muted-foreground">trocas</div>
                         </div>
                         <div className="rounded-lg border border-orange-500/25 bg-orange-500/5 p-2.5">
                           <Undo2 className="mb-1 h-4 w-4 text-orange-500" />
-                          <div className="text-lg font-black text-orange-500">{returnCount}</div>
+                          <div className="text-lg font-black text-orange-500">{historyReady ? (returnCount) : "—"}</div>
                           <div className="text-[10px] text-muted-foreground">devoluções</div>
                         </div>
                         <div className="rounded-lg border bg-background/40 p-2.5">
                           <PackageCheck className="mb-1 h-4 w-4 text-primary" />
-                          <div className="text-lg font-black">{history?.deliveredProducts ?? 0}</div>
+                          <div className="text-lg font-black">{historyReady ? (history?.deliveredProducts ?? 0) : "—"}</div>
                           <div className="text-[10px] text-muted-foreground">produtos entregues</div>
                         </div>
                         <div className="rounded-lg border bg-background/40 p-2.5">
                           <AlertTriangle className="mb-1 h-4 w-4 text-destructive" />
-                          <div className="text-lg font-black">{history?.failed ?? 0}</div>
+                          <div className="text-lg font-black">{historyReady ? (history?.failed ?? 0) : "—"}</div>
                           <div className="text-[10px] text-muted-foreground">não realizados</div>
                         </div>
                         <div className="rounded-lg border bg-background/40 p-2.5">
                           <Bike className="mb-1 h-4 w-4 text-primary" />
-                          <div className="text-lg font-black">{completedServicesCount}</div>
+                          <div className="text-lg font-black">{historyReady ? (completedServicesCount) : "—"}</div>
                           <div className="text-[10px] text-muted-foreground">atendimentos</div>
                         </div>
                       </div>
@@ -1435,7 +1368,7 @@ function MotoboysPage() {
                             Taxas do motoboy
                           </div>
                           <div className="mt-1 font-semibold text-primary">
-                            {brl(courierFeeDue)}
+                            {historyReady && feeQuery.data !== undefined ? brl(courierFeeDue) : "—"}
                           </div>
                         </div>
                       </div>
@@ -1486,7 +1419,9 @@ function MotoboysPage() {
             </div>
           </section>
 
-          {loading ? (
+          {loadingError ? (
+            <div role="alert" className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">Não foi possível carregar os motoboys. <Button size="sm" variant="outline" onClick={() => void load()}>Tentar novamente</Button></div>
+          ) : loading ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" /> Carregando…
             </div>

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useOperationalScope, useOperationalQuery, useCourierList, readOperationalRpc } from "@/lib/operational-queries";
 import { createPortal } from "react-dom";
 import { useRouterState } from "@tanstack/react-router";
 import {
@@ -95,12 +96,13 @@ function setNativeDateValue(input: HTMLInputElement, value: string) {
   input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+const emptyAssignments: DeliveryAssignment[] = [];
+const emptyCouriers: Courier[] = [];
+
 export function PedidosSchedulingEnhancer() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { state } = useStore();
   const { activeStoreId } = useActiveStore();
-  const [assignments, setAssignments] = useState<DeliveryAssignment[]>([]);
-  const [couriers, setCouriers] = useState<Courier[]>([]);
   const [tabHost, setTabHost] = useState<HTMLElement | null>(null);
   const [panelHost, setPanelHost] = useState<HTMLElement | null>(null);
   const [scheduledOpen, setScheduledOpen] = useState(false);
@@ -115,41 +117,17 @@ export function PedidosSchedulingEnhancer() {
 
   const isPedidos = pathname === "/pedidos";
 
-  const loadAssignments = useCallback(async () => {
-    if (!activeStoreId || !isPedidos) return;
-    const [{ data: assignmentData, error: assignmentError }, { data: courierData, error: courierError }] =
-      await Promise.all([
-        (supabase as any).rpc("list_order_assignments", { _store_id: activeStoreId }),
-        (supabase as any).rpc("list_couriers_for_store", { _store_id: activeStoreId }),
-      ]);
-
-    if (!assignmentError) setAssignments(Array.isArray(assignmentData) ? assignmentData : []);
-    if (!courierError) {
-      setCouriers((Array.isArray(courierData) ? courierData : []).filter((courier: Courier) => courier.active));
-    }
-  }, [activeStoreId, isPedidos]);
-
-  useEffect(() => {
-    if (!isPedidos || !activeStoreId) return;
-    void loadAssignments();
-    const channel = supabase
-      .channel(`pedidos_agendados_enhancer_${activeStoreId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "delivery_tracking",
-          filter: `store_id=eq.${activeStoreId}`,
-        },
-        () => void loadAssignments(),
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [activeStoreId, isPedidos, loadAssignments]);
+  const scope = useOperationalScope("orders");
+  const assignmentsQuery = useOperationalQuery<DeliveryAssignment[]>(scope, "order-assignments", (s, signal) =>
+    readOperationalRpc<DeliveryAssignment[]>("list_order_assignments", { _store_id: s.storeId }, signal),
+    { enabled: isPedidos, refreshOnMount: true });
+  const couriersQuery = useCourierList<Courier>(scope, isPedidos);
+  const assignments = assignmentsQuery.data ?? emptyAssignments;
+  const couriers = useMemo(() => (couriersQuery.data ?? emptyCouriers).filter(c => c.active), [couriersQuery.data]);
+  const loadAssignments = async () => {
+    await assignmentsQuery.refreshAfterWrite();
+    assignmentsQuery.invalidate("courier-loads", "courier-history", "courier-inventory");
+  };
 
   const scheduledEntries = useMemo<ScheduledEntry[]>(() => {
     if (!isPedidos) return [];
@@ -427,7 +405,7 @@ export function PedidosSchedulingEnhancer() {
           <CalendarClock className="h-3.5 w-3.5" />
           Agendadas
           <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">
-            {scheduledEntries.length}
+            {assignmentsQuery.data !== undefined ? scheduledEntries.length : "—"}
           </span>
         </button>,
         tabHost,
@@ -454,7 +432,7 @@ export function PedidosSchedulingEnhancer() {
 
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <Button size="sm" variant={dateFilter === "all" ? "default" : "outline"} onClick={() => setDateFilter("all")}>
-                Todas ({scheduledEntries.length})
+                Todas ({assignmentsQuery.data !== undefined ? scheduledEntries.length : "—"})
               </Button>
               <Button
                 size="sm"
@@ -578,7 +556,7 @@ export function PedidosSchedulingEnhancer() {
               <div className="grid h-14 w-14 place-items-center rounded-2xl bg-primary/10 text-primary">
                 <CalendarDays className="h-6 w-6" />
               </div>
-              <div className="mt-4 font-bold">Nenhuma entrega agendada</div>
+              <div className="mt-4 font-bold">{assignmentsQuery.data === undefined ? assignmentsQuery.isError ? "Não foi possível carregar os agendamentos" : "Carregando agendamentos…" : "Nenhuma entrega agendada"}</div>
               <div className="mt-1 max-w-md text-sm text-muted-foreground">
                 Selecione um ou mais pedidos, clique em “Atribuir ao motoboy” e escolha Amanhã, +5 dias ou uma data personalizada.
               </div>

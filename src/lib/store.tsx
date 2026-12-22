@@ -1,5 +1,6 @@
 import { readDeliveryConfig, type DeliveryConfig } from "@/lib/segment-operations";
 import { isBusinessSegment, readBusinessSegment, type BusinessSegment } from "@/lib/business-segments";
+import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { User } from "@supabase/supabase-js";
@@ -499,6 +500,7 @@ function readActiveStoreId(): string | null {
 }
 
 export function StoreProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
   const [state, setState] = useState<State>(emptyState);
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<User | null>(null);
@@ -514,10 +516,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const resolveSeq = useRef(0);
 
   const clearAccess = useCallback(() => {
+    queryClient.removeQueries({ queryKey: ["operational"] });
     verifiedAccess.current = null;
     setAccess(null);
     setState(emptyState);
-  }, []);
+  }, [queryClient]);
 
   const resolveStoreId = useCallback(async (preferredStoreId: string | null) => {
     // A preferência pode pertencer a um login anterior. Valide-a na lista autenticada.
@@ -532,7 +535,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const sid = storeId ?? userId;
     const seq = ++loadSeq.current;
     const previous = verifiedAccess.current;
-    if (!previous || previous.userId !== userId || previous.access.storeId !== sid) {
+    const isInitialLoad = !previous || previous.userId !== userId || previous.access.storeId !== sid;
+    if (isInitialLoad) {
       clearAccess();
       setAccessStatus("loading");
       setLoading(true);
@@ -564,6 +568,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const last = verifiedAccess.current?.access;
       if (last && ((last.isOwner && !nextAccess.isOwner) ||
           (!nextAccess.isOwner && last.permissions.some((permission) => !nextAccess.permissions.includes(permission))))) {
+        queryClient.removeQueries({ queryKey: ["operational"] });
         setState(emptyState);
       }
       verifiedAccess.current = { userId, access: nextAccess, verifiedAt: Date.now() };
@@ -594,7 +599,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // A prévia é limitada, por loja e somente para proprietários;
       // o snapshot completo continua sendo a fonte final de todos os pedidos.
       let ownerLoadCompleted = false;
-      if (typeof window !== "undefined" && (window.location.pathname === "/pedidos" || window.location.pathname === "/pedidos/")) {
+      if (isInitialLoad && typeof window !== "undefined" && (window.location.pathname === "/pedidos" || window.location.pathname === "/pedidos/")) {
         void (async () => {
           try {
             const { data, error } = await supabase
@@ -684,10 +689,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
-  }, [clearAccess]);
+  }, [clearAccess, queryClient]);
 
   const loadForUser = useCallback(async (userId: string, preferredStoreId: string | null, force = false) => {
     if (authUserId.current !== userId) return;
+    const currentAccess = verifiedAccess.current;
+    if (!force && preferredStoreId && currentAccess?.userId === userId && currentAccess.access.storeId === preferredStoreId && loadedFor.current === `${userId}:${preferredStoreId}`) return;
     const request = ++resolveSeq.current;
     let resolvedStoreId: string | null;
     try {

@@ -251,6 +251,7 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
                         <Link
                           key={item.section ?? item.to}
                           to={item.to}
+                           preload={["/pedidos", "/trocas", "/motoboys"].includes(item.to) ? "intent" : undefined}
                           search={item.section ? { secao: item.section } : undefined}
                           aria-current={active ? "page" : undefined}
                           onClick={() => setOpen(false)}
@@ -364,6 +365,7 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
               <Link
                 key={item.section ?? item.to}
                 to={item.to}
+                           preload={["/pedidos", "/trocas", "/motoboys"].includes(item.to) ? "intent" : undefined}
                 search={item.section ? { secao: item.section } : undefined}
                 aria-current={active ? "page" : undefined}
                 className={cn(
