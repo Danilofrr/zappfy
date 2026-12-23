@@ -4,6 +4,8 @@ on:
   push:
     paths:
       - "src/lib/store.tsx"
+      - "src/lib/admin.functions.ts"
+      - "src/components/SubscriptionStatusCard.tsx"
       - "src/lib/navigation-check-cache.ts"
       - "src/lib/operational-queries.ts"
       - "src/components/PedidosSchedulingEnhancer.tsx"
@@ -90,7 +92,7 @@ jobs:
         run: |
           set -euo pipefail
           bunx tsc --noEmit > /tmp/zappfy-tsc.txt 2>&1 || true
-          if grep -E '^src/(lib/(store|store-access|returns-date-filter|personal-finance|team-permissions|delivery-route-planner|automatic-route-planner|brazil-municipalities|business-segments|segment-operations|active-store|navigation-check-cache|operational-queries)|components/(AppShell|DashboardTopBar|PersonalFinancePanels|CourierDeliveryMap|CourierDeliveryMapClient|AutomaticRoutePlanner|DeliveryRoutePlanner|BusinessSegmentSetup|DeliveryCatalog|CheckoutView|SegmentOperations|DeliveryStorefront|PedidosSchedulingEnhancer)|routes/_authenticated/(index|trocas|pedidos|route|pessoal|rotas|motoboys|configuracoes|produtos|personalizar-checkout|operacao)|routes/(auth|checkout|trial\.\$code|loja\.\$slug)|routes/entregas-zappfy\.\$storeSlug\.index)\.(ts|tsx)\(' /tmp/zappfy-tsc.txt; then
+          if grep -E '^src/(lib/(store|store-access|returns-date-filter|personal-finance|team-permissions|delivery-route-planner|automatic-route-planner|brazil-municipalities|business-segments|segment-operations|active-store|navigation-check-cache|operational-queries)|components/(AppShell|SubscriptionStatusCard|DashboardTopBar|PersonalFinancePanels|CourierDeliveryMap|CourierDeliveryMapClient|AutomaticRoutePlanner|DeliveryRoutePlanner|BusinessSegmentSetup|DeliveryCatalog|CheckoutView|SegmentOperations|DeliveryStorefront|PedidosSchedulingEnhancer)|routes/_authenticated/(index|trocas|pedidos|route|pessoal|rotas|motoboys|configuracoes|produtos|personalizar-checkout|operacao)|routes/(auth|checkout|trial\.\$code|loja\.\$slug)|routes/entregas-zappfy\.\$storeSlug\.index)\.(ts|tsx)\(' /tmp/zappfy-tsc.txt; then
             echo "TypeScript error in changed workspace files" >&2
             exit 1
           fi
