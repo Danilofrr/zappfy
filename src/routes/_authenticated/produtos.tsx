@@ -16,6 +16,7 @@ import {
   PackagePlus, History, Copy, Minus, CheckSquare, Sparkles,
 } from "lucide-react";
 import { ComprasSection } from "@/components/ComprasSection";
+import { PackagingInventory } from "@/components/PackagingInventory";
 import { InventoryAdvisor, type PurchaseSuggestion } from "@/components/InventoryAdvisor";
 import { AddStockDialog } from "@/components/AddStockDialog";
 import { ProductHistoryDialog } from "@/components/ProductHistoryDialog";
@@ -40,7 +41,7 @@ function EstoquePage() {
   const [open, setOpen] = useState(false);
   const [stockFor, setStockFor] = useState<Product | null>(null);
   const [historyFor, setHistoryFor] = useState<Product | null>(null);
-  const [tab, setTab] = useState<"produtos" | "kits" | "compras" | "assistente">(() =>
+  const [tab, setTab] = useState<"produtos" | "kits" | "compras" | "assistente" | "embalagens">(() =>
     typeof window !== "undefined" && window.location.hash === "#assistente" ? "assistente" : "produtos",
   );
   const [purchaseSuggestions, setPurchaseSuggestions] = useState<PurchaseSuggestion[]>([]);
@@ -366,7 +367,7 @@ function EstoquePage() {
     <AppShell
       title={state.settings.businessSegment==="delivery"?"Cardápio e estoque":"Controle de Estoque"}
       subtitle={state.settings.businessSegment==="delivery"?"Cadastre pratos, categorias, fotos, valores e disponibilidade":"PRODUTOS CADASTRADOS — ATUALIZADO HOJE"}
-      actions={
+      actions={tab !== "embalagens" ? (
         <div className="flex items-center gap-2">
           <div className="relative hidden md:block">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -381,9 +382,9 @@ function EstoquePage() {
             <Plus className="mr-2 h-4 w-4" />{state.settings.businessSegment==="delivery"?"Novo item do cardápio":"Novo Produto"}
           </Button>
         </div>
-      }
+      ) : undefined}
     >
-      {/* Tabs Produtos / Kits */}
+      {/* Estoque: produtos e insumos separados */}
       <div className="flex flex-wrap gap-2 mb-5">
         <button
           onClick={() => setTab("produtos")}
@@ -416,6 +417,13 @@ function EstoquePage() {
           <Truck className="h-4 w-4" /> Compras & Fornecedores
         </button>
         <button
+          onClick={() => setTab("embalagens")}
+          aria-pressed={tab === "embalagens"}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors ${tab === "embalagens" ? "bg-primary text-primary-foreground shadow-elegant" : "bg-secondary/60 text-foreground hover:bg-secondary"}`}
+        >
+          <Boxes className="h-4 w-4" /> Embalagens e insumos
+        </button>
+        <button
           onClick={() => setTab("assistente")}
           className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors ${
             tab === "assistente"
@@ -427,6 +435,7 @@ function EstoquePage() {
         </button>
       </div>
 
+      {tab === "embalagens" ? <PackagingInventory key={access.storeId} /> : <>
       {/* Search mobile */}
       <div className="relative md:hidden mb-4">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -755,6 +764,8 @@ function EstoquePage() {
           {loadMoreButton && <div className="col-span-full text-center">{loadMoreButton}</div>}
         </div>
       )}
+
+      </>}
 
       <BulkProductDialog
         open={bulkOpen}
