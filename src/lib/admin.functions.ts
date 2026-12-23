@@ -566,6 +566,23 @@ export const listAccessLogs = createServerFn({ method: "GET" })
   });
 
 // ===== Minha assinatura (cliente) =====
+// Lightweight status for the shell: no payment history is needed to render the plan badge.
+export const getMySubscriptionSummary = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase, userId } = context as any;
+    const { data: subscription, error } = await supabase
+      .from("subscriptions")
+      .select("status, trial_ends_at, expires_at, started_at, billing_cycle, plans(name, price_monthly, billing_cycle)")
+      .eq("user_id", userId)
+      .order("updated_at", { ascending: false, nullsFirst: false })
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return { subscription };
+  });
+
 export const getMySubscription = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {

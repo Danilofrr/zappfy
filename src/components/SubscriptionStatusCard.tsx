@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
 import { Clock, Crown, AlertTriangle, CheckCircle2, Sparkles } from "lucide-react";
-import { getMySubscription } from "@/lib/admin.functions";
+import { getMySubscriptionSummary } from "@/lib/admin.functions";
+import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { brl } from "@/lib/format";
 
@@ -84,12 +85,30 @@ export function SubscriptionStatusCard({
   /** Hide content (keep only the CTA icon) when collapsed sidebar. */
   collapsedHidden?: boolean;
 }) {
-  const fn = useServerFn(getMySubscription);
-  const { data } = useQuery({
-    queryKey: ["my-sub-status"],
+  const { user } = useStore();
+  const fn = useServerFn(getMySubscriptionSummary);
+  const { data, isError, isFetching, refetch } = useQuery({
+    queryKey: ["my-sub-status", user?.id],
     queryFn: () => fn(),
+    enabled: Boolean(user?.id),
     staleTime: 60_000,
   });
+
+  // A pending or failed read is not a trial. Never show an incorrect renewal CTA.
+  if (data === undefined) {
+    return (
+      <div className={cn("rounded-lg border border-border px-2.5 py-2 text-xs text-muted-foreground", variant === "banner" && "mb-5 p-4")} role="status">
+        {isError && !isFetching ? (
+          <>
+            Plano temporariamente indisponível.
+            <button type="button" onClick={() => void refetch()} className="ml-1 text-primary underline">
+              Tentar novamente
+            </button>
+          </>
+        ) : "Carregando plano…"}
+      </div>
+    );
+  }
 
   const sub = (data?.subscription ?? null) as any;
   const status: string = sub?.status ?? "teste";
