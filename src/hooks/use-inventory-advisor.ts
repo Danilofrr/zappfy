@@ -117,6 +117,8 @@ export function useInventoryAdvisor() {
   return {
     enabled: Boolean(storeId),
     forecast,
+    sales: query.data?.sales ?? [],
+    pending: query.data?.pending ?? [],
     settings: query.data?.settings ?? DEFAULT_INVENTORY_PLANNING,
     loading: query.isLoading,
     refreshing: query.isFetching,

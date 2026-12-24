@@ -13,10 +13,11 @@ import {
 import {
   Plus, Pencil, Trash2, AlertTriangle, Upload, X, Image as ImageIcon,
   Search, Wallet, DollarSign, BarChart3, Boxes, Package, Gift, LayoutGrid, List, Truck,
-  PackagePlus, History, Copy, Minus, CheckSquare, Sparkles,
+  PackagePlus, History, Copy, Minus, CheckSquare, Sparkles, Target,
 } from "lucide-react";
 import { ComprasSection } from "@/components/ComprasSection";
 import { PackagingInventory } from "@/components/PackagingInventory";
+import { ProfitPurchasePlanner } from "@/components/ProfitPurchasePlanner";
 import { InventoryAdvisor, type PurchaseSuggestion } from "@/components/InventoryAdvisor";
 import { AddStockDialog } from "@/components/AddStockDialog";
 import { ProductHistoryDialog } from "@/components/ProductHistoryDialog";
@@ -41,7 +42,7 @@ function EstoquePage() {
   const [open, setOpen] = useState(false);
   const [stockFor, setStockFor] = useState<Product | null>(null);
   const [historyFor, setHistoryFor] = useState<Product | null>(null);
-  const [tab, setTab] = useState<"produtos" | "kits" | "compras" | "assistente" | "embalagens">(() =>
+  const [tab, setTab] = useState<"produtos" | "kits" | "compras" | "assistente" | "embalagens" | "lucro">(() =>
     typeof window !== "undefined" && window.location.hash === "#assistente" ? "assistente" : "produtos",
   );
   const [purchaseSuggestions, setPurchaseSuggestions] = useState<PurchaseSuggestion[]>([]);
@@ -367,7 +368,7 @@ function EstoquePage() {
     <AppShell
       title={state.settings.businessSegment==="delivery"?"Cardápio e estoque":"Controle de Estoque"}
       subtitle={state.settings.businessSegment==="delivery"?"Cadastre pratos, categorias, fotos, valores e disponibilidade":"PRODUTOS CADASTRADOS — ATUALIZADO HOJE"}
-      actions={tab !== "embalagens" ? (
+      actions={tab !== "embalagens" && tab !== "lucro" ? (
         <div className="flex items-center gap-2">
           <div className="relative hidden md:block">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -433,9 +434,19 @@ function EstoquePage() {
         >
           <Sparkles className="h-4 w-4" /> Assistente IA de Compras
         </button>
+        <button
+          onClick={() => setTab("lucro")}
+          aria-pressed={tab === "lucro"}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors ${tab === "lucro" ? "bg-primary text-primary-foreground shadow-elegant" : "border border-primary/30 bg-primary/10 text-primary hover:bg-primary/20"}`}
+        >
+          <Target className="h-4 w-4" /> Metas de lucro
+        </button>
       </div>
 
-      {tab === "embalagens" ? <PackagingInventory key={access.storeId} /> : <>
+      {tab === "lucro" ? <ProfitPurchasePlanner key={access.storeId} storeId={access.storeId} onCreatePurchase={(items) => {
+        setPurchaseSuggestions(items);
+        setTab("compras");
+      }} /> : tab === "embalagens" ? <PackagingInventory key={access.storeId} /> : <>
       {/* Search mobile */}
       <div className="relative md:hidden mb-4">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />

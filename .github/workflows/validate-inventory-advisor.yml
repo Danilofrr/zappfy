@@ -4,6 +4,9 @@ on:
   push:
     paths:
       - "src/lib/inventory-forecast.ts"
+      - "src/lib/profit-purchase-plan.ts"
+      - "src/components/ProfitPurchasePlanner.tsx"
+      - "tests/profit-purchase-plan.test.ts"
       - "src/hooks/use-inventory-advisor.ts"
       - "src/components/InventoryAdvisor.tsx"
       - "src/components/InventoryStockAlert.tsx"
@@ -32,7 +35,7 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Verify planning math
-        run: bun test tests/inventory-forecast.test.ts
+        run: bun test tests/inventory-forecast.test.ts tests/profit-purchase-plan.test.ts
       - name: Verify stock availability
         run: bun test tests/product-availability.test.ts
       - name: Verify app build
@@ -44,7 +47,7 @@ jobs:
           # Legacy routes and delivery components already contain unrelated TS errors.
           # Report those separately without suppressing any errors in changed feature files.
           bunx tsc --noEmit > /tmp/inventory-tsc.txt 2>&1 || true
-          if grep -E '^src/(components/(InventoryAdvisor|InventoryStockAlert|ComprasSection|CheckoutView)|hooks/use-inventory-advisor|lib/(inventory-forecast|product-availability)|routes/_authenticated/(produtos|index)|routes/(checkout|loja\.\$slug))\.(ts|tsx)\(' /tmp/inventory-tsc.txt; then
+          if grep -E '^src/(components/(InventoryAdvisor|InventoryStockAlert|ComprasSection|CheckoutView|ProfitPurchasePlanner)|hooks/use-inventory-advisor|lib/(inventory-forecast|product-availability|profit-purchase-plan)|routes/_authenticated/(produtos|index)|routes/(checkout|loja\.\$slug))\.(ts|tsx)\(' /tmp/inventory-tsc.txt; then
             echo "TypeScript error in inventory assistant feature" >&2
             exit 1
           fi
