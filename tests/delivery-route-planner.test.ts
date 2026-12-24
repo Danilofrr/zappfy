@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { suggestRoutes, orderStops, routeDistanceKm, compareRouteStops, compareCourierDeliverySequence, nextPlannedRouteStop, upcomingRouteStops, cityKey, brazilDateKey, mapsDirectionsUrl, isRouteEditable, type RouteStop, type PlannedStop } from "../src/lib/delivery-route-planner.ts";
+import { suggestRoutes, orderStops, routeDistanceKm, compareRouteStops, compareCourierDeliverySequence, partitionCourierDeliveries, nextPlannedRouteStop, upcomingRouteStops, cityKey, brazilDateKey, mapsDirectionsUrl, isRouteEditable, type RouteStop, type PlannedStop } from "../src/lib/delivery-route-planner.ts";
 import { permissionForPath } from "../src/lib/team-permissions.ts";
 const stop=(id:string,city:string|null,district:string|null,lat?:number,lng?:number):RouteStop=>({id,city,district,customer:id,address:"Rua "+id,date:"2026-12-20",latitude:lat,longitude:lng});
 test("normaliza cidade e não mistura São Lourenço e Cabo",()=>{
@@ -71,4 +71,34 @@ test("navegação não junta rotas diferentes, entregas futuras nem tentativas e
  assert.equal(nextPlannedRouteStop(rows,"2026-12-20")?.id,"a2");
  assert.deepEqual(upcomingRouteStops(rows,"2026-12-20").map(r=>r.id),["a2","a3"]);
  assert.equal(nextPlannedRouteStop([rows[5]],"2026-12-20"),undefined);
+});
+
+test("fila automática mostra rotas diferentes e avulsas ao mesmo tempo, sem misturar futuras ou finalizadas",()=>{
+ const rows=[
+  {id:"segundo",route_group_id:"a",route_position:2,scheduled_for:"2026-12-23",status:"preparando"},
+  {id:"outra-rota",route_group_id:"b",route_position:1,scheduled_for:"2026-12-23",status:"aguardando_motoboy"},
+  {id:"avulsa",route_group_id:null,scheduled_for:null,status:"aguardando_motoboy"},
+  {id:"primeiro",route_group_id:"a",route_position:1,scheduled_for:"2026-12-23",status:"aguardando_motoboy"},
+  {id:"amanha",route_group_id:"a",route_position:3,scheduled_for:"2026-12-24",status:"preparando"},
+  {id:"finalizado",route_group_id:"a",route_position:4,scheduled_for:"2026-12-23",status:"entregue"},
+  {id:"em-andamento",route_group_id:null,scheduled_for:"2026-12-24",status:"saiu_para_entrega"},
+  {id:"retorno",route_group_id:null,scheduled_for:"2026-12-24",status:"retornando"},
+  {id:"cancelado",route_group_id:null,scheduled_for:"2026-12-23",status:"cancelado"},
+ ];
+ const queue=partitionCourierDeliveries(rows,"2026-12-23");
+ assert.deepEqual(queue.pending.map(r=>r.id),["em-andamento","primeiro","segundo","outra-rota","avulsa","retorno"]);
+ assert.deepEqual(queue.scheduled.map(r=>r.id),["amanha"]);
+ assert.deepEqual(queue.history.map(r=>r.id),["cancelado","finalizado"]);
+ assert.equal(new Set([...queue.pending,...queue.scheduled,...queue.history].map(r=>r.id)).size,rows.length);
+ assert.equal(nextPlannedRouteStop(queue.pending,"2026-12-23")?.id,"primeiro");
+});
+test("fila se atualiza ao concluir a última parada e ao chegar a data de um pedido agendado",()=>{
+ const rows=[
+ {id:"done",route_group_id:"a",route_position:1,scheduled_for:"2026-12-23",status:"entregue",completed_at:"2026-12-23T19:00:00Z"},
+ {id:"next",route_group_id:"b",route_position:1,scheduled_for:"2026-12-23",status:"preparando"},
+ {id:"future",route_group_id:"b",route_position:2,scheduled_for:"2026-12-24",status:"preparando"}
+ ];
+ const queue=partitionCourierDeliveries(rows,"2026-12-23");
+ assert.deepEqual(queue.pending.map(r=>r.id),["next"]);
+ assert.deepEqual(partitionCourierDeliveries(rows,"2026-12-24").pending.map(r=>r.id),["next","future"]);
 });

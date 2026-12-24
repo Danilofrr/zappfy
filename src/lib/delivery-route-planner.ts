@@ -165,3 +165,27 @@ export function upcomingRouteStops<T extends CourierSequenceStop>(stops:readonly
   return [...stops].filter(s=>s.route_group_id===next.route_group_id&&isForwardRouteStop(s)&&(inProgress(s)||!s.scheduled_for||s.scheduled_for<=today))
     .sort(compareCourierDeliverySequence).slice(0,Math.max(1,limit));
 }
+
+/** The courier never has to choose a route. Keep every assigned stop in one
+ * operational queue, separate future appointments and completed history. */
+export function partitionCourierDeliveries<T extends CourierSequenceStop & { completed_at?: string | null }>(
+  stops: readonly T[], today: string,
+): { pending: T[]; scheduled: T[]; history: T[] } {
+  const pending: T[] = [], scheduled: T[] = [], history: T[] = [];
+  for (const stop of stops) {
+    const status = normalizedStatus(stop.status);
+    if (["entregue", "devolvido", "cancelado"].includes(status)) {
+      history.push(stop);
+    } else if (["aguardando_motoboy", "preparando"].includes(status) && stop.scheduled_for && stop.scheduled_for > today) {
+      scheduled.push(stop);
+    } else {
+      // An already started delivery, a failed attempt or an ongoing return
+      // always remains visible, even if the planned date was changed.
+      pending.push(stop);
+    }
+  }
+  pending.sort(compareCourierDeliverySequence);
+  scheduled.sort((a,b) => (a.scheduled_for || "").localeCompare(b.scheduled_for || "") || compareCourierDeliverySequence(a,b));
+  history.sort((a,b) => (b.completed_at || b.created_at || "").localeCompare(a.completed_at || a.created_at || "") || a.id.localeCompare(b.id));
+  return { pending, scheduled, history };
+}
