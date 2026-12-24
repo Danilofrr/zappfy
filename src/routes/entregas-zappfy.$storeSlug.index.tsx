@@ -40,7 +40,7 @@ import { normalizePaymentBreakdown, paymentMethodLabel } from "@/lib/order-payme
 import { clearCourierSession, getCourierSession } from "@/lib/courier-session";
 import { rememberEntregasPwa } from "@/lib/entregas-pwa";
 import { CourierDeliveryMap } from "@/components/CourierDeliveryMap";
-import { compareCourierDeliverySequence, nextPlannedRouteStop } from "@/lib/delivery-route-planner";
+import { nextPlannedRouteStop, partitionCourierDeliveries } from "@/lib/delivery-route-planner";
 import { openShippingLabels } from "@/lib/shipping-labels";
 
 export const Route = createFileRoute("/entregas-zappfy/$storeSlug/")({
@@ -340,7 +340,8 @@ function CentralPage() {
   const [loading, setLoading] = useState(true);
   const [busyTrackingCode, setBusyTrackingCode] = useState<string | null>(null);
   const [statusBusy, setStatusBusy] = useState(false);
-  const [activeView, setActiveView] = useState<"deliveries" | "map">("deliveries");
+  const [activeView, setActiveView] = useState<"deliveries" | "scheduled" | "history" | "map">("deliveries");
+  const [historyLimit, setHistoryLimit] = useState(40);
   const [extraLoadOpen, setExtraLoadOpen] = useState(false);
   const [inventoryItems, setInventoryItems] = useState<CourierInventoryItem[]>([]);
   const [inventoryProducts, setInventoryProducts] = useState<CourierInventoryProduct[]>([]);
@@ -709,30 +710,19 @@ function CentralPage() {
   }
 
   const todayKey = brazilDateKey();
-  const [routeFilter, setRouteFilter] = useState("auto");
-  const routeOptions = useMemo(() => {
-    const groups = new Map<string,{id:string;name:string;date:string|null;count:number}>();
-    for (const d of available) {
-      if (!d.route_group_id || (!isMapPendingDelivery(d.status) && d.scheduled_for !== todayKey)) continue;
-      const existing = groups.get(d.route_group_id);
-      if (existing) existing.count++;
-      else groups.set(d.route_group_id, {id:d.route_group_id,name:d.route_name || "Rota",date:d.scheduled_for,count:1});
-    }
-    return [...groups.values()].sort((a,b)=>(a.date || "").localeCompare(b.date || "") || a.name.localeCompare(b.name,"pt-BR"));
-  }, [available,todayKey]);
-  // Open the currently actionable route by default; "Todas as entregas" remains available.
-  const automaticRoute=nextPlannedRouteStop(available,todayKey)?.route_group_id||"all";
-  const selectedRoute = routeFilter==="auto" ? automaticRoute : routeFilter === "all" || routeFilter === "individual" || routeOptions.some(r=>r.id===routeFilter) ? routeFilter : "all";
-  const filteredAvailable = useMemo(()=>available.filter(d=>selectedRoute==="all" || (selectedRoute==="individual"? !d.route_group_id : d.route_group_id===selectedRoute)),[available,selectedRoute]);
-  const mapCount = available.filter((d) => isMapPendingDelivery(d.status)).length;
+  const deliveryQueue = useMemo(() => partitionCourierDeliveries(available, todayKey), [available, todayKey]);
+  const mapCount = deliveryQueue.pending.length;
+  const printableCount = deliveryQueue.pending.length + deliveryQueue.scheduled.length;
 
   const deliveriesInProgress = useMemo(
     () => available.filter((delivery) => isDeliveryInProgress(delivery.status)),
     [available],
   );
 
-  const displayDeliveries = useMemo(()=>[...filteredAvailable].sort(compareCourierDeliverySequence),[filteredAvailable]);
-  const nextRouteDelivery=nextPlannedRouteStop(filteredAvailable,todayKey);
+  const currentDeliveries = activeView === "history" ? deliveryQueue.history
+    : activeView === "scheduled" ? deliveryQueue.scheduled : deliveryQueue.pending;
+  const displayDeliveries = activeView === "history" ? currentDeliveries.slice(0, historyLimit) : currentDeliveries;
+  const nextRouteDelivery=nextPlannedRouteStop(deliveryQueue.pending,todayKey);
   const nextAddress=nextRouteDelivery?[nextRouteDelivery.order.address,nextRouteDelivery.order.district,nextRouteDelivery.order.city].filter(Boolean).join(", "):"";
   const nextDestination=nextRouteDelivery?.order.address&&nextRouteDelivery?.order.city?nextAddress+", Brasil":null;
   const extraLoadQuantity = useMemo(
@@ -1338,47 +1328,35 @@ function CentralPage() {
         </section>
 
         <section className="mb-5 grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto]">
-          <div className="grid grid-cols-2 gap-1.5 rounded-2xl border p-1.5" style={{ borderColor: theme.card_border_color, background: theme.card_color }}>
-            <button
-              type="button"
-              onClick={() => setActiveView("deliveries")}
-              className="flex h-11 items-center justify-center gap-2 rounded-xl text-sm font-bold transition"
-              style={activeView === "deliveries" ? { background: theme.button_color, color: theme.button_text_color, boxShadow: `0 8px 24px -14px ${theme.button_color}` } : { color: theme.text_color }}
-            >
-              <ListChecks className="h-4 w-4" /> Pedidos <span className="opacity-70">{available.length}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView("map")}
-              className="flex h-11 items-center justify-center gap-2 rounded-xl text-sm font-bold transition"
-              style={activeView === "map" ? { background: theme.button_color, color: theme.button_text_color, boxShadow: `0 8px 24px -14px ${theme.button_color}` } : { color: theme.text_color }}
-            >
-              <MapPinned className="h-4 w-4" /> Mapa <span className="opacity-70">{mapCount}</span>
-            </button>
+          <div className="grid grid-cols-2 gap-1.5 rounded-2xl border p-1.5 sm:grid-cols-4" style={{ borderColor: theme.card_border_color, background: theme.card_color }} role="group" aria-label="Exibir entregas">
+            {([
+              { view: "deliveries", label: "Pedidos", count: deliveryQueue.pending.length, Icon: ListChecks },
+              { view: "scheduled", label: "Agendadas", count: deliveryQueue.scheduled.length, Icon: CalendarDays },
+              { view: "history", label: "Entregues", count: deliveryQueue.history.length, Icon: CheckCircle2 },
+              { view: "map", label: "Mapa", count: mapCount, Icon: MapPinned },
+            ] as const).map(({view,label,count,Icon}) => (
+              <button key={view} type="button" aria-pressed={activeView===view}
+                onClick={() => { setActiveView(view); if(view==="history") setHistoryLimit(40); }}
+                className="flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold transition sm:text-sm"
+                style={activeView===view ? { background:theme.button_color, color:theme.button_text_color, boxShadow:`0 8px 24px -14px ${theme.button_color}` } : { color:theme.text_color }}>
+                <Icon className="h-4 w-4 shrink-0" /> {label} <span className="opacity-70">{count}</span>
+              </button>
+            ))}
           </div>
 
           <Button
             type="button"
-            disabled={mapCount === 0}
+            disabled={printableCount === 0}
             onClick={printMyDeliveryLabels}
             className="h-12 rounded-2xl px-5 font-bold"
             style={{ background: theme.button_color, color: theme.button_text_color }}
           >
             <Printer className="mr-2 h-4 w-4" />
-            Imprimir etiquetas ({mapCount})
+            Imprimir etiquetas ({printableCount})
           </Button>
         </section>
 
-        {routeOptions.length > 0 && (
-          <section className="mb-3 flex flex-wrap items-center gap-3 rounded-2xl border p-3" style={{background:theme.card_color,borderColor:theme.card_border_color}}>
-            <div className="min-w-0 flex-1"><p className="text-sm font-bold" style={{color:theme.title_color}}>🛵 Minhas rotas</p><p className="text-xs opacity-65">Selecione uma rota para ver apenas suas paradas na ordem definida pela loja.</p></div>
-            <select aria-label="Filtrar por rota" value={routeFilter==="auto"?"auto":selectedRoute} onChange={e=>setRouteFilter(e.target.value)} className="min-w-0 max-w-full rounded-xl border px-3 py-2 text-sm font-semibold" style={{background:theme.card_color,color:theme.title_color,borderColor:theme.card_border_color}}>
-              <option value="auto">Rota atual (automática)</option><option value="all">Todas as entregas</option><option value="individual">Entregas avulsas</option>
-              {routeOptions.map(r=><option key={r.id} value={r.id}>{r.name} · {r.date ? formatCentralScheduledDate(r.date) : "Sem data"} ({r.count})</option>)}
-            </select>
-          </section>
-        )}
-        {activeView!=="map"&&nextRouteDelivery&&(
+        {activeView==="deliveries"&&nextRouteDelivery&&(
           <section className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4" style={{borderColor:`${theme.button_color}85`,background:`${theme.button_color}0d`}}>
             <div className="min-w-0 flex-1">
               <p className="text-xs font-bold" style={{color:theme.title_color}}>{isDeliveryInProgress(nextRouteDelivery.status)?"Entrega em andamento":"Próxima parada"} {nextRouteDelivery.route_position??""} · {nextRouteDelivery.route_name||"Rota planejada"}</p>
@@ -1394,7 +1372,7 @@ function CentralPage() {
         {activeView === "map" ? (
           <div className="overflow-hidden rounded-3xl border p-2 sm:p-3" style={{ borderColor: theme.card_border_color, background: theme.card_color }}>
             <CourierDeliveryMap
-              deliveries={filteredAvailable}
+              deliveries={deliveryQueue.pending}
               storeSlug={storeSlug}
               onOpenDeliveries={() => setActiveView("deliveries")}
               theme={{
@@ -1414,18 +1392,18 @@ function CentralPage() {
             <div className="mb-3 flex items-end justify-between gap-4">
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-[0.14em] opacity-45">Operação</div>
-                <h2 className="text-lg font-black tracking-tight" style={{ color: theme.title_color }}>Minhas entregas</h2>
+                <h2 className="text-lg font-black tracking-tight" style={{ color: theme.title_color }}>{activeView === "scheduled" ? "Entregas agendadas" : activeView === "history" ? "Histórico de entregas" : "Pedidos para entregar"}</h2>
               </div>
-              <div className="text-xs opacity-50">{filteredAvailable.length} {filteredAvailable.length === 1 ? "pedido" : "pedidos"}</div>
+              <div className="text-xs opacity-50">{currentDeliveries.length} {currentDeliveries.length === 1 ? "pedido" : "pedidos"}</div>
             </div>
 
-            {filteredAvailable.length === 0 ? (
+            {currentDeliveries.length === 0 ? (
               <div className="flex min-h-[300px] flex-col items-center justify-center p-8 text-center" style={cardStyle}>
                 <div className="mb-4 grid h-16 w-16 place-items-center rounded-3xl" style={{ background: `${theme.button_color}12`, color: colorMode === "light" ? "#087a3c" : theme.button_color }}>
                   <Package className="h-7 w-7" />
                 </div>
-                <div className="text-base font-bold" style={{ color: theme.title_color }}>Nenhuma entrega atribuída</div>
-                <div className="mt-1 max-w-sm text-sm opacity-60">Quando a loja atribuir um pedido a você, ele aparecerá aqui automaticamente.</div>
+                <div className="text-base font-bold" style={{ color: theme.title_color }}>{activeView === "scheduled" ? "Nenhuma entrega agendada" : activeView === "history" ? "Nenhuma entrega finalizada" : "Nenhuma entrega pendente"}</div>
+                <div className="mt-1 max-w-sm text-sm opacity-60">{activeView === "scheduled" ? "Os pedidos de datas futuras aparecerão aqui." : activeView === "history" ? "As entregas concluídas aparecerão aqui." : "Quando a loja atribuir um pedido a você, ele aparecerá aqui automaticamente."}</div>
                 <Button
                   className="mt-5 rounded-xl"
                   variant="outline"
@@ -1709,6 +1687,11 @@ function CentralPage() {
                   );
                 })}
               </div>
+            )}
+            {activeView === "history" && currentDeliveries.length > historyLimit && (
+              <Button type="button" variant="outline" className="mt-4 w-full rounded-xl" onClick={() => setHistoryLimit(limit => limit + 40)} style={{borderColor:theme.card_border_color,color:theme.title_color}}>
+                Carregar mais ({currentDeliveries.length - historyLimit} restantes)
+              </Button>
             )}
           </section>
         )}
