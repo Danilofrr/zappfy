@@ -2,6 +2,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
+import { CourierProductChecklist } from "@/components/CourierProductChecklist";
+import { useCourierProductChecklist } from "@/hooks/use-courier-product-checklist";
+import { allProductsConfirmed, courierChecklistRequired, courierDeliveryProducts, type CourierProductItem } from "@/lib/courier-product-checklist";
 import {
   STATUS_INFO,
   formatRelative,
@@ -86,6 +89,8 @@ type CourierView = {
     id: string;
     resolution_type: "return" | "exchange_same" | "exchange_other";
     product_name: string;
+    product_id?: string | null;
+    new_product_id?: string | null;
     new_product_name?: string | null;
     quantity: number;
     reason?: string | null;
@@ -102,7 +107,7 @@ type CourierView = {
     notes: string | null;
     date: string;
     payment?: string;
-    items?: { name: string; qty: number }[];
+    items?: CourierProductItem[];
   };
   store: { name: string; slug?: string; whatsapp: string; logo_url: string | null };
   settings?: CourierTheme;
@@ -259,6 +264,7 @@ function CourierPage() {
   const [permError, setPermError] = useState<string | null>(null);
   const [lastSent, setLastSent] = useState<number | null>(null);
   const [sending, setSending] = useState(false);
+  const productChecks = useCourierProductChecklist();
   const [online, setOnline] = useState(typeof navigator !== "undefined" ? navigator.onLine : true);
   const [proofUrl, setProofUrl] = useState<string | null>(null);
   const [signatureUrl, setSignatureUrl] = useState<string | null>(null);
@@ -438,12 +444,23 @@ function CourierPage() {
     });
   }
 
+  function productsConfirmedForStart() {
+    if (!data || !courierChecklistRequired(data.status)) return true;
+    const lines = courierDeliveryProducts(data).outgoing;
+    return allProductsConfirmed(lines, productChecks.confirmedFor(courierToken, lines));
+  }
+
   async function changeStatus(newStatus: "saiu_para_entrega" | "chegando") {
+    if (newStatus === "saiu_para_entrega" && !productsConfirmedForStart()) {
+      toast.error("Confira todos os produtos antes de iniciar.");
+      return;
+    }
     const { error } = await supabase.rpc("update_courier_status", {
       _token: courierToken,
       _status: newStatus,
     });
     if (error) return toast.error(error.message);
+    if (newStatus === "saiu_para_entrega") productChecks.clear(courierToken);
     await load();
     toast.success(
       newStatus === "saiu_para_entrega"
@@ -453,6 +470,10 @@ function CourierPage() {
   }
 
   async function handleStart() {
+    if (!productsConfirmedForStart()) {
+      toast.error("Confira todos os produtos antes de iniciar.");
+      return;
+    }
     try {
       if (!watching) await startWatch();
     } catch {
@@ -843,6 +864,10 @@ function CourierPage() {
   const operationType = data.operation_type || "delivery";
   const isAfterSales = operationType !== "delivery";
   const isExchange = operationType === "exchange";
+  const products = courierDeliveryProducts(data);
+  const requiresProductCheck = courierChecklistRequired(data.status) && products.outgoing.length > 0;
+  const confirmedProducts = requiresProductCheck ? productChecks.confirmedFor(courierToken, products.outgoing) : [];
+  const productsReady = !requiresProductCheck || allProductsConfirmed(products.outgoing, confirmedProducts);
   const operationLabel =
     operationType === "exchange"
       ? data.return_info?.resolution_type === "exchange_same"
@@ -952,34 +977,25 @@ function CourierPage() {
               <Phone className="h-3.5 w-3.5" /> {data.order.phone}
             </a>
           )}
-          {isAfterSales ? (
-            <div className="mt-3 grid gap-2 text-xs">
-              <div className="rounded-xl border p-3" style={{ borderColor: t.card_border_color, background: `${t.primary_color}08` }}>
-                <div className="opacity-60">Recolher do cliente</div>
-                <div className="mt-0.5 font-bold" style={{ color: t.title_color }}>
-                  {data.return_info?.quantity || 1}x {data.return_info?.product_name || "Produto"}
-                </div>
-              </div>
-              {isExchange && (
-                <div className="rounded-xl border p-3" style={{ borderColor: t.card_border_color, background: `${t.primary_color}08` }}>
-                  <div className="opacity-60">Entregar ao cliente</div>
-                  <div className="mt-0.5 font-bold" style={{ color: t.title_color }}>
-                    {data.return_info?.quantity || 1}x {data.return_info?.new_product_name || data.return_info?.product_name || "Produto"}
-                  </div>
-                </div>
-              )}
-              {data.return_info?.reason && (
-                <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 p-3 text-amber-300">
-                  <b>Motivo:</b> {data.return_info.reason}
-                </div>
-              )}
-            </div>
-          ) : data.order.items?.length ? (
-            <div className="text-xs opacity-80 pt-2">
-              {data.order.items.map((i) => `${i.qty}x ${i.name}`).join(" · ")}
-            </div>
-          ) : null}
         </section>
+
+        {operationType !== "return" && (
+          <CourierProductChecklist
+            lines={products.outgoing}
+            theme={t}
+            heading={isExchange ? "Levar para a troca" : "Produtos para entregar"}
+            confirmed={confirmedProducts}
+            onToggle={requiresProductCheck ? (key) => productChecks.toggle(courierToken, products.outgoing, key) : undefined}
+          />
+        )}
+        {isAfterSales && (
+          <>
+            <CourierProductChecklist lines={products.pickup} theme={t} heading="Recolher do cliente" emptyMessage="Produto a recolher não informado. Confirme com a loja." />
+            {data.return_info?.reason && (
+              <section className="rounded-2xl p-4 text-sm" style={cardStyle}><b>Motivo:</b> {data.return_info.reason}</section>
+            )}
+          </>
+        )}
 
         {!isAfterSales && (
                   <section className="rounded-2xl p-4 space-y-2" style={cardStyle}>
@@ -1007,10 +1023,11 @@ function CourierPage() {
               <section className="rounded-2xl p-4" style={cardStyle}>
                 <Button
                   onClick={handleStart}
-                  className="w-full h-12 text-base"
+                  disabled={!productsReady}
+                  className="w-full min-h-12 h-auto whitespace-normal py-3 text-base"
                   style={{ background: t.primary_color, color: "#fff" }}
                 >
-                  <Bike className="h-5 w-5 mr-2" /> {isAfterSales ? `Iniciar ${operationType === "exchange" ? "troca" : "devolução"}` : "Iniciar Entrega"}
+                  <Bike className="h-5 w-5 mr-2" /> {!productsReady ? "Confira todos os produtos" : isAfterSales ? `Iniciar ${operationType === "exchange" ? "troca" : "devolução"}` : "Iniciar Entrega"}
                 </Button>
                 {permError && (
                   <div className="mt-3 text-xs text-red-400 flex gap-2">

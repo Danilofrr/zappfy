@@ -40,6 +40,9 @@ import { normalizePaymentBreakdown, paymentMethodLabel } from "@/lib/order-payme
 import { clearCourierSession, getCourierSession } from "@/lib/courier-session";
 import { rememberEntregasPwa } from "@/lib/entregas-pwa";
 import { CourierDeliveryMap } from "@/components/CourierDeliveryMap";
+import { CourierProductChecklist } from "@/components/CourierProductChecklist";
+import { useCourierProductChecklist } from "@/hooks/use-courier-product-checklist";
+import { allProductsConfirmed, courierChecklistRequired, courierDeliveryProducts, type CourierProductItem } from "@/lib/courier-product-checklist";
 import { nextPlannedRouteStop, partitionCourierDeliveries } from "@/lib/delivery-route-planner";
 import { openShippingLabels } from "@/lib/shipping-labels";
 
@@ -111,7 +114,7 @@ type Delivery = {
     total: number;
     notes: string | null;
     payment: string;
-    items: { name: string; qty: number; price?: number; shipping?: number | string | null }[];
+    items: (CourierProductItem & { price?: number; shipping?: number | string | null })[];
   };
 };
 
@@ -339,6 +342,7 @@ function CentralPage() {
   const [available, setAvailable] = useState<Delivery[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyTrackingCode, setBusyTrackingCode] = useState<string | null>(null);
+  const productChecks = useCourierProductChecklist();
   const [statusBusy, setStatusBusy] = useState(false);
   const [activeView, setActiveView] = useState<"deliveries" | "scheduled" | "history" | "map">("deliveries");
   const [historyLimit, setHistoryLimit] = useState(40);
@@ -629,6 +633,13 @@ function CentralPage() {
   async function action(d: Delivery, actionName: string) {
     const session = getCourierSession(storeSlug);
     if (!session) return;
+    if (actionName === "start" && courierChecklistRequired(d.status)) {
+      const lines = courierDeliveryProducts(d).outgoing;
+      if (!allProductsConfirmed(lines, productChecks.confirmedFor(d.courier_token, lines))) {
+        toast.error("Confira todos os produtos antes de iniciar.");
+        return;
+      }
+    }
     let reason: string | null = null;
     if (actionName === "reject") {
       const confirmed = confirm(
@@ -655,12 +666,14 @@ function CentralPage() {
       return;
     }
     if (actionName === "reject") {
+      productChecks.clear(d.courier_token);
       toast.success("Entrega recusada. O pedido voltou para o administrador.");
       await loadDeliveries();
       return;
     }
     toast.success("Entrega atualizada");
     if (actionName === "accept" || actionName === "start") {
+      if (actionName === "start") productChecks.clear(d.courier_token);
       setMe((current) => (current ? { ...current, is_online: true } : current));
       openDelivery(d, actionName === "start");
       return;
@@ -1425,6 +1438,10 @@ function CentralPage() {
                   const status = statusMeta(d.status);
                   const operation = operationMeta(d);
                   const isAfterSales = (d.operation_type || "delivery") !== "delivery";
+                  const products = courierDeliveryProducts(d);
+                  const requiresProductCheck = courierChecklistRequired(d.status) && products.outgoing.length > 0;
+                  const confirmedProducts = requiresProductCheck ? productChecks.confirmedFor(d.courier_token, products.outgoing) : [];
+                  const productsReady = !requiresProductCheck || allProductsConfirmed(products.outgoing, confirmedProducts);
                   const itemCount = isAfterSales
                     ? Number(d.return_info?.quantity || 1)
                     : (d.order.items || []).reduce((n, i) => n + Number(i.qty), 0);
@@ -1480,6 +1497,31 @@ function CentralPage() {
                           </div>
                         )}
 
+                        <div className="mt-4 space-y-3">
+                          {d.operation_type !== "return" && (
+                            <CourierProductChecklist
+                              lines={products.outgoing}
+                              theme={theme}
+                              heading={d.operation_type === "exchange" ? "Levar para a troca" : "Produtos para entregar"}
+                              confirmed={confirmedProducts}
+                              onToggle={requiresProductCheck ? (key) => productChecks.toggle(d.courier_token, products.outgoing, key) : undefined}
+                            />
+                          )}
+                          {isAfterSales && (
+                            <CourierProductChecklist
+                              lines={products.pickup}
+                              theme={theme}
+                              heading="Recolher do cliente"
+                              emptyMessage="Produto a recolher não informado. Confirme com a loja."
+                            />
+                          )}
+                          {isAfterSales && d.return_info?.reason && (
+                            <div className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: theme.card_border_color, color: theme.text_color }}>
+                              <b>Motivo:</b> {d.return_info.reason}
+                            </div>
+                          )}
+                        </div>
+
                         <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
                           <div className="space-y-2.5">
                             <div className="flex items-start gap-2.5 text-sm">
@@ -1509,58 +1551,7 @@ function CentralPage() {
                           </div>
                         </div>
 
-                        {isAfterSales ? (
-                          <div
-                            className="mt-4 rounded-2xl border p-3"
-                            style={{ borderColor: `${operation.fg}45`, background: `${operation.fg}0b` }}
-                          >
-                            <div className="mb-2 flex items-center justify-between gap-3">
-                              <div className="text-[10px] font-black uppercase tracking-[0.1em]" style={{ color: operation.fg }}>
-                                {operation.label}
-                              </div>
-                              <span className="text-[10px] opacity-55">Garantia / pós-venda</span>
-                            </div>
-
-                            <div className="grid gap-2 text-xs">
-                              <div className="rounded-lg border px-3 py-2" style={{ borderColor: theme.card_border_color, background: theme.card_color }}>
-                                <span className="opacity-55">Recolher do cliente</span>
-                                <div className="mt-0.5 font-black" style={{ color: theme.title_color }}>
-                                  {d.return_info?.quantity || 1}x {d.return_info?.product_name || "Produto"}
-                                </div>
-                              </div>
-
-                              {d.operation_type === "exchange" && (
-                                <div className="rounded-lg border px-3 py-2" style={{ borderColor: theme.card_border_color, background: theme.card_color }}>
-                                  <span className="opacity-55">Entregar ao cliente</span>
-                                  <div className="mt-0.5 font-black" style={{ color: theme.title_color }}>
-                                    {d.return_info?.quantity || 1}x {d.return_info?.new_product_name || d.return_info?.product_name || "Produto"}
-                                  </div>
-                                </div>
-                              )}
-
-                              {d.return_info?.reason && (
-                                <div className="text-[11px] opacity-70">
-                                  <b>Motivo:</b> {d.return_info.reason}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        ) : (
-                          <>
-                            <div className="mt-4 rounded-2xl border p-3" style={{ borderColor: theme.card_border_color, background: colorMode === "light" ? "#f8faf9" : `${theme.background_color}44` }}>
-                              <div className="mb-2 flex items-center justify-between gap-3">
-                                <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.1em] opacity-45"><Boxes className="h-3.5 w-3.5" /> Produtos</div>
-                                <span className="text-[11px] opacity-45">{itemCount} un.</span>
-                              </div>
-                              <div className="flex flex-wrap gap-1.5">
-                                {(d.order.items || []).map((i, index) => (
-                                  <span key={`${i.name}-${index}`} className="rounded-lg border px-2 py-1 text-[11px] font-semibold" style={{ borderColor: theme.card_border_color, background: theme.card_color, color: theme.title_color }}>
-                                    {i.qty}x {i.name}
-                                  </span>
-                                ))}
-                              </div>
-                            </div>
-
+                        {!isAfterSales && (
                             <div className="mt-3 rounded-2xl border p-3" style={{ borderColor: `${theme.button_color}35`, background: `${theme.button_color}09` }}>
                               <div className="mb-2 text-[10px] font-bold uppercase tracking-[0.1em] opacity-50">Pagamento do cliente</div>
                               <div className="space-y-1.5 text-xs">
@@ -1572,7 +1563,6 @@ function CentralPage() {
                                 ))}
                               </div>
                             </div>
-                          </>
                         )}
 
                         {(d.notes || d.order.notes) && (
@@ -1632,9 +1622,9 @@ function CentralPage() {
                           )}
 
                           {d.accepted_at && ["aguardando_motoboy", "preparando"].includes(d.status) && (
-                            <Button disabled={busy} onClick={() => action(d, "start")} className="col-span-2 h-11 rounded-xl font-bold" style={{ background: theme.button_color, color: theme.button_text_color }}>
+                            <Button disabled={busy || !productsReady} onClick={() => action(d, "start")} className="col-span-2 min-h-12 h-auto whitespace-normal rounded-xl py-3 font-bold" style={{ background: theme.button_color, color: theme.button_text_color }}>
                               {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Bike className="mr-1.5 h-4 w-4" />}
-                              {isAfterSales ? `Iniciar ${operation.shortLabel.toLowerCase()}` : "Iniciar entrega"}
+                              {!productsReady ? "Confira todos os produtos" : isAfterSales ? `Iniciar ${operation.shortLabel.toLowerCase()}` : "Iniciar entrega"}
                               <ChevronRight className="ml-1 h-4 w-4" />
                             </Button>
                           )}

@@ -47,6 +47,11 @@ on:
       - "src/routes/_authenticated/rotas.tsx"
       - "src/routes/_authenticated/motoboys.tsx"
       - "src/routes/entregas-zappfy.$storeSlug.index.tsx"
+      - "src/routes/entrega.$courierToken.tsx"
+      - "src/components/CourierProductChecklist.tsx"
+      - "src/hooks/use-courier-product-checklist.ts"
+      - "src/lib/courier-product-checklist.ts"
+      - "tests/courier-product-checklist.test.ts"
       - "src/components/CourierDeliveryMap.tsx"
       - "src/components/CourierDeliveryMapClient.tsx"
       - "tests/delivery-route-planner.test.ts"
@@ -107,7 +112,7 @@ jobs:
           PGPASSWORD: packaging_ci
         run: psql -h localhost -U postgres -d packaging_ci -v ON_ERROR_STOP=1 -f tests/packaging-inventory.integration.sql
       - name: Verify after-sales, store access and personal finance
-        run: bun test tests/returns-date-filter.test.ts tests/store-access.test.ts tests/personal-finance.test.ts tests/delivery-route-planner.test.ts tests/automatic-route-planner.test.ts tests/business-segments.test.ts tests/segment-operations.test.ts tests/navigation-performance.test.ts tests/packaging-inventory.test.ts
+        run: bun test tests/returns-date-filter.test.ts tests/store-access.test.ts tests/personal-finance.test.ts tests/delivery-route-planner.test.ts tests/automatic-route-planner.test.ts tests/business-segments.test.ts tests/segment-operations.test.ts tests/navigation-performance.test.ts tests/packaging-inventory.test.ts tests/courier-product-checklist.test.ts
       - name: Build application
         run: bun run build
       - name: Check TypeScript in changed Dashboard, Orders and navigation files
@@ -115,7 +120,7 @@ jobs:
         run: |
           set -euo pipefail
           bunx tsc --noEmit > /tmp/zappfy-tsc.txt 2>&1 || true
-          if grep -E '^src/(lib/(packaging-inventory|store|store-access|returns-date-filter|personal-finance|team-permissions|delivery-route-planner|automatic-route-planner|brazil-municipalities|business-segments|segment-operations|active-store|navigation-check-cache|operational-queries)|components/(PackagingInventory|AppShell|SubscriptionStatusCard|DashboardTopBar|PersonalFinancePanels|CourierDeliveryMap|CourierDeliveryMapClient|AutomaticRoutePlanner|DeliveryRoutePlanner|BusinessSegmentSetup|DeliveryCatalog|CheckoutView|SegmentOperations|DeliveryStorefront|PedidosSchedulingEnhancer)|routes/_authenticated/(index|trocas|pedidos|route|pessoal|rotas|motoboys|configuracoes|produtos|personalizar-checkout|operacao)|routes/(auth|checkout|trial\.\$code|loja\.\$slug)|routes/entregas-zappfy\.\$storeSlug\.index)\.(ts|tsx)\(' /tmp/zappfy-tsc.txt; then
+          if grep -E '^src/(lib/(courier-product-checklist|packaging-inventory|store|store-access|returns-date-filter|personal-finance|team-permissions|delivery-route-planner|automatic-route-planner|brazil-municipalities|business-segments|segment-operations|active-store|navigation-check-cache|operational-queries)|hooks/use-courier-product-checklist|components/(CourierProductChecklist|PackagingInventory|AppShell|SubscriptionStatusCard|DashboardTopBar|PersonalFinancePanels|CourierDeliveryMap|CourierDeliveryMapClient|AutomaticRoutePlanner|DeliveryRoutePlanner|BusinessSegmentSetup|DeliveryCatalog|CheckoutView|SegmentOperations|DeliveryStorefront|PedidosSchedulingEnhancer)|routes/_authenticated/(index|trocas|pedidos|route|pessoal|rotas|motoboys|configuracoes|produtos|personalizar-checkout|operacao)|routes/(auth|checkout|trial\.\$code|loja\.\$slug)|routes/(entregas-zappfy\.\$storeSlug\.index|entrega\.\$courierToken))\.(ts|tsx)\(' /tmp/zappfy-tsc.txt; then
             echo "TypeScript error in changed workspace files" >&2
             exit 1
           fi
