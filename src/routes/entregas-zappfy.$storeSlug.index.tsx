@@ -683,7 +683,7 @@ function CentralPage() {
     if (actionName === "deliver" && !confirm("Confirmar que este pedido foi entregue?")) return;
 
     setBusyTrackingCode(d.tracking_code);
-    const { error } = await (supabase as any).rpc("courier_delivery_action", {
+    const { data: result, error } = await (supabase as any).rpc("courier_delivery_action", {
       _session: session,
       _tracking_id: d.id,
       _action: actionName,
@@ -700,9 +700,16 @@ function CentralPage() {
       await loadDeliveries();
       return;
     }
+    if (actionName === "start" && !["saiu_para_entrega", "chegando"].includes(result?.status)) {
+      toast.error("O servidor ainda não confirmou o início. Confira o pedido e tente novamente.");
+      await loadDeliveries();
+      return;
+    }
     toast.success("Entrega atualizada");
     if (actionName === "accept" || actionName === "start") {
-      if (actionName === "start") productChecks.clear(d.courier_token);
+      // A conferência continua disponível se a tela de detalhes precisar
+      // recuperar uma transição interrompida; o link só libera as evidências
+      // quando o status confirmado estiver em andamento.
       setMe((current) => (current ? { ...current, is_online: true } : current));
       openDelivery(d, actionName === "start");
       return;

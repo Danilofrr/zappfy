@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, CheckCircle2, Package, ListChecks } from "lucide-react";
+import { AlertTriangle, Check, CheckCircle2, Package, ListChecks } from "lucide-react";
 import { allProductsConfirmed, productChecklistProgress, productImagePath, type CourierProductLine } from "@/lib/courier-product-checklist";
 
 type ProductTheme = {
@@ -86,15 +86,21 @@ export function CourierProductChecklist({
                     {line.quantity===null&&<p className="mt-1 text-xs font-semibold" style={{color:warning}}>Quantidade não informada. Confirme com a loja.</p>}
                   </div>
                 </div>
-                {onToggle&&<label className="flex min-h-12 cursor-pointer items-center gap-3 border-t px-3 py-2.5 text-sm font-bold sm:text-base"
-                  style={{borderColor:checked?(light?"#86efac":"#166534"):theme.card_border_color,background:checked?(light?"#ecfdf3":"#163426"):theme.card_color,color:checked?green:theme.title_color}}>
-                  <input type="checkbox" checked={checked} onChange={()=>onToggle(line.key)} className="h-6 w-6 shrink-0 cursor-pointer" style={{accentColor:light?"#15803d":"#22c55e"}}
-                    aria-label={`${checked?"Desmarcar":"Conferir"} ${quantityText(line.quantity)}× ${line.name}${line.variant?" "+line.variant:""}`}/>
+                {onToggle&&<button type="button" role="checkbox" aria-checked={checked}
+                  onClick={()=>onToggle(line.key)}
+                  className="flex min-h-14 w-full touch-manipulation cursor-pointer items-center gap-3 border-t px-3 py-3 text-left text-sm font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-green-600 sm:text-base"
+                  style={{borderColor:checked?(light?"#86efac":"#166534"):theme.card_border_color,background:checked?(light?"#ecfdf3":"#163426"):theme.card_color,color:checked?green:theme.title_color}}
+                  aria-label={`Conferir ${quantityText(line.quantity)}× ${line.name}${line.variant?" "+line.variant:""}`}>
+                  <span aria-hidden="true" className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border-2"
+                    style={{borderColor:checked?green:(light?"#64748b":"#94a3b8"),background:checked?(light?"#15803d":"#22c55e"):theme.card_color,color:light?"#ffffff":"#052e16"}}>
+                    {checked&&<Check className="h-5 w-5" strokeWidth={3}/>}
+                  </span>
                   <span className="min-w-0 break-words">
                     {checked?"Conferido":line.quantity===null?"Conferi com a loja":`Conferi ${quantityText(line.quantity)} ${line.quantity===1?"unidade":"unidades"}`}
                     {!checked&&singleColor? ` · ${singleColor.label}`:""}
+                    {!checked&&<span className="block text-xs font-medium opacity-70">Toque para confirmar</span>}
                   </span>
-                </label>}
+                </button>}
               </div>;
             })}
           </div>
@@ -103,10 +109,10 @@ export function CourierProductChecklist({
               <span className="flex items-center gap-1.5">{complete?<CheckCircle2 className="h-4 w-4"/>:<ListChecks className="h-4 w-4"/>}{complete?"Tudo conferido":"Conferência obrigatória"}</span>
               <span className="tabular-nums">{quantityText(checkCount)}/{quantityText(count)}</span>
             </div>
-            <div className="mt-2 h-2 overflow-hidden rounded-full" style={{background:theme.card_border_color}} role="progressbar" aria-label="Produtos conferidos" aria-valuenow={checkCount} aria-valuemin={0} aria-valuemax={count}>
+            <div className="mt-2 h-2 overflow-hidden rounded-full" style={{background:light?"#e2e8f0":"#334155"}} role="progressbar" aria-label="Produtos conferidos" aria-valuenow={checkCount} aria-valuemin={0} aria-valuemax={count}>
               <div className="h-full rounded-full transition-all" style={{width:(count>0?Math.min(100,100*checkCount/count):0)+"%",background:light?"#16a34a":"#4ade80"}}/>
             </div>
-            {!complete&&<p className="mt-2 text-xs font-semibold" style={{color:warning}}>Marque todos os itens para liberar o início da entrega.</p>}
+            {!complete ? <p className="mt-2 text-xs font-semibold" style={{color:warning}}>Toque em cada item para liberar o início da entrega.</p> : <p className="mt-2 text-xs font-semibold" style={{color:green}}>Tudo certo! Você já pode iniciar a entrega.</p>}
           </div>}
         </>
       }

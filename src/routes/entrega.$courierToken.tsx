@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { CourierProductChecklist } from "@/components/CourierProductChecklist";
 import { useCourierProductChecklist } from "@/hooks/use-courier-product-checklist";
-import { allProductsConfirmed, courierChecklistRequired, courierDeliveryProducts, type CourierProductItem } from "@/lib/courier-product-checklist";
+import { allProductsConfirmed, beginCourierDelivery, courierChecklistRequired, courierDeliveryProducts, type CourierProductItem } from "@/lib/courier-product-checklist";
 import {
   STATUS_INFO,
   formatRelative,
@@ -261,6 +261,8 @@ function CourierPage() {
   const [data, setData] = useState<CourierView | null>(null);
   const [loading, setLoading] = useState(true);
   const [watching, setWatching] = useState(false);
+  const [statusUpdating, setStatusUpdating] = useState(false);
+  const [gpsStarting, setGpsStarting] = useState(false);
   const [permError, setPermError] = useState<string | null>(null);
   const [lastSent, setLastSent] = useState<number | null>(null);
   const [sending, setSending] = useState(false);
@@ -280,6 +282,8 @@ function CourierPage() {
   const [receivedPayment, setReceivedPayment] = useState<ReceivedPaymentForm>(EMPTY_RECEIVED_PAYMENT);
 
   const watchIdRef = useRef<number | null>(null);
+  const statusUpdatingRef = useRef(false);
+  const gpsStartingRef = useRef(false);
   const latestPosRef = useRef<GeolocationPosition | null>(null);
   const wakeLockRef = useRef<any>(null);
   const heartbeatRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -322,6 +326,11 @@ function CourierPage() {
     // onde o mesmo componente pode ser reaproveitado ao abrir outra entrega.
     stopWatch();
     setLoading(true);
+    statusUpdatingRef.current = false;
+    gpsStartingRef.current = false;
+    setStatusUpdating(false);
+    setGpsStarting(false);
+    setPermError(null);
     setData(null);
     setProofUrl(null);
     setSignatureUrl(null);
@@ -419,10 +428,12 @@ function CourierPage() {
     return new Promise((resolve, reject) => {
       if (!("geolocation" in navigator)) return reject(new Error("Geolocalização indisponível."));
       setPermError(null);
+      const token = courierToken;
       let done = false;
 
       watchIdRef.current = navigator.geolocation.watchPosition(
         (pos) => {
+          if (currentTokenRef.current !== token) return;
           latestPosRef.current = pos;
           sendLocation(pos);
           if (!done) {
@@ -436,7 +447,9 @@ function CourierPage() {
           }
         },
         (err) => {
-          setPermError(err.code === 1 ? "Permita a localização no navegador para iniciar a entrega." : err.message);
+          if (currentTokenRef.current !== token) return;
+          stopWatch();
+          setPermError(err.code === 1 ? "Localização não autorizada. Você ainda pode anexar comprovante, coletar assinatura e finalizar." : "GPS indisponível. Você pode continuar a entrega e tentar retomar o rastreamento.");
           if (!done) reject(err);
         },
         { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 },
@@ -450,38 +463,88 @@ function CourierPage() {
     return allProductsConfirmed(lines, productChecks.confirmedFor(courierToken, lines));
   }
 
-  async function changeStatus(newStatus: "saiu_para_entrega" | "chegando") {
+  async function changeStatus(newStatus: "saiu_para_entrega" | "chegando"): Promise<boolean> {
+    if (!data || statusUpdatingRef.current) return false;
     if (newStatus === "saiu_para_entrega" && !productsConfirmedForStart()) {
       toast.error("Confira todos os produtos antes de iniciar.");
-      return;
+      return false;
     }
-    const { error } = await supabase.rpc("update_courier_status", {
-      _token: courierToken,
-      _status: newStatus,
-    });
-    if (error) return toast.error(error.message);
-    if (newStatus === "saiu_para_entrega") productChecks.clear(courierToken);
-    await load();
-    toast.success(
-      newStatus === "saiu_para_entrega"
-        ? "Entrega iniciada"
-        : "Cliente notificado: você está chegando",
-    );
+    const token = courierToken;
+    const deliveryId = data.id;
+    statusUpdatingRef.current = true;
+    setStatusUpdating(true);
+    try {
+      const { data: saved, error } = await supabase.rpc("update_courier_status", {
+        _token: token,
+        _status: newStatus,
+      });
+      if (!error && saved === true) {
+        if (currentTokenRef.current !== token) return false;
+        // The RPC has committed. Render the next step immediately, without
+        // depending on an additional fetch or a GPS callback.
+        setData(current => current?.id === deliveryId ? {
+          ...current, status: newStatus,
+          started_at: newStatus === "saiu_para_entrega" ? current.started_at || new Date().toISOString() : current.started_at,
+        } : current);
+      } else {
+        // A response can be lost after the server already saved the status.
+        const { data: result, error: readError } = await supabase.rpc("get_courier_view", { _token: token });
+        if (currentTokenRef.current !== token) return false;
+        const view = result as CourierView | null;
+        if (readError || !view || view.id !== deliveryId || view.status !== newStatus) {
+          throw error || new Error("O servidor ainda não confirmou o status. Tente novamente.");
+        }
+        setData(current => current?.id === deliveryId ? {...current, status: view.status, started_at: view.started_at} : current);
+      }
+      if (newStatus === "saiu_para_entrega") productChecks.clear(token);
+      toast.success(newStatus === "saiu_para_entrega" ? "Entrega iniciada. Comprovante e assinatura liberados." : "Cliente notificado: você está chegando");
+      return true;
+    } catch (error: any) {
+      if (currentTokenRef.current === token) toast.error(error?.message || "Não foi possível atualizar a entrega. Tente novamente.");
+      return false;
+    } finally {
+      if (currentTokenRef.current === token) {
+        statusUpdatingRef.current = false;
+        setStatusUpdating(false);
+      }
+    }
+  }
+
+  async function requestTracking() {
+    if (currentTokenRef.current !== courierToken || watching || gpsStartingRef.current) return;
+    const token = courierToken;
+    gpsStartingRef.current = true;
+    setGpsStarting(true);
+    try {
+      await startWatch();
+    } catch {
+      if (currentTokenRef.current === token) {
+        stopWatch();
+        setPermError("Não foi possível ativar o GPS. Comprovante, assinatura e finalização continuam disponíveis.");
+      }
+    } finally {
+      if (currentTokenRef.current === token) {
+        gpsStartingRef.current = false;
+        setGpsStarting(false);
+      }
+    }
   }
 
   async function handleStart() {
+    if (!data || !courierChecklistRequired(data.status) || statusUpdatingRef.current) return;
     if (!productsConfirmedForStart()) {
       toast.error("Confira todos os produtos antes de iniciar.");
       return;
     }
-    try {
-      if (!watching) await startWatch();
-    } catch {
-      return;
-    }
-    if (data?.status === "aguardando_motoboy" || data?.status === "preparando") {
-      await changeStatus("saiu_para_entrega");
-    }
+    await beginCourierDelivery(
+      () => changeStatus("saiu_para_entrega"),
+      requestTracking,
+      () => {
+        if (currentTokenRef.current === courierToken) {
+          setPermError("GPS indisponível. Você pode continuar a entrega.");
+        }
+      },
+    );
   }
 
   async function persistEvidence(options: {
@@ -1022,15 +1085,18 @@ function CourierPage() {
             {data.status === "aguardando_motoboy" || data.status === "preparando" ? (
               <section className="rounded-2xl p-4" style={cardStyle}>
                 <Button
+                  type="button"
                   onClick={handleStart}
-                  disabled={!productsReady}
+                  disabled={!productsReady || statusUpdating}
                   className="w-full min-h-12 h-auto whitespace-normal py-3 text-base"
                   style={{ background: t.primary_color, color: "#fff" }}
                 >
-                  <Bike className="h-5 w-5 mr-2" /> {!productsReady ? "Confira todos os produtos" : isAfterSales ? `Iniciar ${operationType === "exchange" ? "troca" : "devolução"}` : "Iniciar Entrega"}
+                  {statusUpdating ? <Loader2 className="h-5 w-5 mr-2 animate-spin" /> : <Bike className="h-5 w-5 mr-2" />}
+                  {statusUpdating ? "Iniciando…" : !productsReady ? "Confira todos os produtos" : isAfterSales ? `Iniciar ${operationType === "exchange" ? "troca" : "devolução"}` : "Iniciar entrega"}
                 </Button>
+                {productsReady && !isAfterSales && <p className="mt-2 text-center text-xs opacity-75">Ao iniciar, você poderá anexar o comprovante e coletar a assinatura.</p>}
                 {permError && (
-                  <div className="mt-3 text-xs text-red-400 flex gap-2">
+                  <div role="alert" className="mt-3 text-xs text-red-500 flex gap-2">
                     <AlertTriangle className="h-4 w-4" /> {permError}
                   </div>
                 )}
@@ -1290,14 +1356,19 @@ function CourierPage() {
                       </div>
                     </div>
                   ) : (
-                    <Button variant="outline" className="w-full" onClick={startWatch}>
-                      <MapPin className="h-4 w-4 mr-2" /> Retomar rastreamento
+                    <Button type="button" variant="outline" className="w-full" disabled={gpsStarting} onClick={requestTracking}
+                      style={{background:t.card_color,color:t.title_color,borderColor:t.card_border_color}}>
+                      {gpsStarting ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <MapPin className="h-4 w-4 mr-2" />}
+                      {gpsStarting ? "Ativando GPS…" : "Retomar rastreamento"}
                     </Button>
                   )}
 
+                  {permError && <p role="status" className="text-xs font-medium" style={{color:t.text_color}}>{permError}</p>}
                   {data.status !== "chegando" && (
                     <Button
                       className="w-full"
+                      type="button"
+                      disabled={statusUpdating}
                       onClick={() => changeStatus("chegando")}
                       style={{ background: t.secondary_color, color: "#fff" }}
                     >

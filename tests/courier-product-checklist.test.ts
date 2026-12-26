@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  allProductsConfirmed, confirmedProductKeys, courierChecklistRequired, courierDeliveryProducts,
+  allProductsConfirmed, beginCourierDelivery, confirmedProductKeys, courierChecklistRequired, courierDeliveryProducts,
   identifyProductColors, identifyProductModels, productChecklistProgress, productChecklistSignature, productImagePath,
 } from "../src/lib/courier-product-checklist";
 const roseId="11111111-1111-4111-8111-111111111111";
@@ -67,5 +67,39 @@ describe("conferência de produtos do motoboy",()=>{
     expect(productChecklistProgress(lines,[]).knownQuantities).toBe(false);
     expect(allProductsConfirmed(lines,[])).toBe(false);
     expect(allProductsConfirmed(lines,[lines[0].key])).toBe(true);
+  });
+});
+
+
+describe("início da entrega independente do GPS", () => {
+  test("a entrega é liberada mesmo enquanto o GPS ainda aguarda resposta", async () => {
+    const calls: string[] = [];
+    let finishGps!: () => void;
+    const gps = new Promise<void>(resolve => { finishGps = resolve; });
+    const result = await beginCourierDelivery(
+      async () => { calls.push("status"); return true; },
+      async () => { calls.push("gps"); await gps; },
+      () => { calls.push("erro"); },
+    );
+    expect(result).toBe(true);
+    expect(calls).toEqual(["status", "gps"]);
+    finishGps();
+  });
+  test("falha no GPS não invalida o início confirmado", async () => {
+    const errors: unknown[] = [];
+    const result = await beginCourierDelivery(
+      async () => true,
+      async () => { throw new Error("GPS negado"); },
+      error => { errors.push(error); },
+    );
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(result).toBe(true);
+    expect(errors).toHaveLength(1);
+  });
+  test("não ativa rastreamento se o servidor não confirmar o início", async () => {
+    let tracking = false;
+    const result = await beginCourierDelivery(async () => false, async () => { tracking = true; }, () => {});
+    expect(result).toBe(false);
+    expect(tracking).toBe(false);
   });
 });
