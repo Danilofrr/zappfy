@@ -9,6 +9,8 @@ import {
   CalendarDays,
   CheckCircle2,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Clock3,
   ListChecks,
   Loader2,
@@ -45,6 +47,7 @@ import { useCourierProductChecklist } from "@/hooks/use-courier-product-checklis
 import { allProductsConfirmed, courierChecklistRequired, courierDeliveryProducts, type CourierProductItem } from "@/lib/courier-product-checklist";
 import { nextPlannedRouteStop, partitionCourierDeliveries } from "@/lib/delivery-route-planner";
 import { openShippingLabels } from "@/lib/shipping-labels";
+import { compactCourierProductSummary, toggleCourierOrder } from "@/lib/courier-order-list";
 
 export const Route = createFileRoute("/entregas-zappfy/$storeSlug/")({
   ssr: false,
@@ -346,6 +349,8 @@ function CentralPage() {
   const [statusBusy, setStatusBusy] = useState(false);
   const [activeView, setActiveView] = useState<"deliveries" | "scheduled" | "history" | "map">("deliveries");
   const [historyLimit, setHistoryLimit] = useState(40);
+  // A lista começa recolhida e mantém apenas um pedido aberto por vez.
+  const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [extraLoadOpen, setExtraLoadOpen] = useState(false);
   const [inventoryItems, setInventoryItems] = useState<CourierInventoryItem[]>([]);
   const [inventoryProducts, setInventoryProducts] = useState<CourierInventoryProduct[]>([]);
@@ -614,6 +619,30 @@ function CentralPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me?.store_id]);
+
+  function focusOrderCard(orderId: string) {
+    // Aguarda o React recolher o outro cartão e reposicionar a lista.
+    // scroll-margin preserva espaço para o cabeçalho fixo no celular.
+    requestAnimationFrame(() => {
+      document.getElementById(`courier-summary-${orderId}`)?.focus({ preventScroll: true });
+      document.getElementById(`courier-order-${orderId}`)?.scrollIntoView({ block: "start", behavior: "auto" });
+    });
+  }
+
+  function showOrderDetails(orderId: string) {
+    setExpandedOrderId(orderId);
+    focusOrderCard(orderId);
+  }
+
+  function toggleOrderDetails(orderId: string) {
+    setExpandedOrderId((current) => toggleCourierOrder(current, orderId));
+    focusOrderCard(orderId);
+  }
+
+  function closeOrderDetails(orderId: string) {
+    setExpandedOrderId(null);
+    focusOrderCard(orderId);
+  }
 
   function openDelivery(d: Delivery, remember = true) {
     if (remember) {
@@ -1349,7 +1378,7 @@ function CentralPage() {
               { view: "map", label: "Mapa", count: mapCount, Icon: MapPinned },
             ] as const).map(({view,label,count,Icon}) => (
               <button key={view} type="button" aria-pressed={activeView===view}
-                onClick={() => { setActiveView(view); if(view==="history") setHistoryLimit(40); }}
+                onClick={() => { if (activeView !== view) setExpandedOrderId(null); setActiveView(view); if(view==="history") setHistoryLimit(40); }}
                 className="flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold transition sm:text-sm"
                 style={activeView===view ? { background:theme.button_color, color:theme.button_text_color, boxShadow:`0 8px 24px -14px ${theme.button_color}` } : { color:theme.text_color }}>
                 <Icon className="h-4 w-4 shrink-0" /> {label} <span className="opacity-70">{count}</span>
@@ -1378,7 +1407,8 @@ function CentralPage() {
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               {nextDestination&&<a className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold" style={{background:theme.button_color,color:theme.button_text_color}} href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(nextDestination)}&travelmode=driving`} target="_blank" rel="noreferrer"><Navigation className="h-4 w-4"/>Ir agora</a>}
-              <Button type="button" variant="outline" size="sm" onClick={()=>setActiveView("map")}><MapPinned className="mr-1 h-4 w-4"/>Ver mapa</Button>
+              <Button type="button" variant="outline" size="sm" onClick={()=>showOrderDetails(nextRouteDelivery.id)}><Package className="mr-1 h-4 w-4"/>Ver pedido</Button>
+              <Button type="button" variant="outline" size="sm" onClick={()=>{setExpandedOrderId(null);setActiveView("map");}}><MapPinned className="mr-1 h-4 w-4"/>Ver mapa</Button>
             </div>
           </section>
         )}
@@ -1387,7 +1417,7 @@ function CentralPage() {
             <CourierDeliveryMap
               deliveries={deliveryQueue.pending}
               storeSlug={storeSlug}
-              onOpenDeliveries={() => setActiveView("deliveries")}
+              onOpenDeliveries={() => {setExpandedOrderId(null);setActiveView("deliveries");}}
               theme={{
                 cardColor: theme.card_color,
                 cardBorderColor: theme.card_border_color,
@@ -1406,8 +1436,9 @@ function CentralPage() {
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-[0.14em] opacity-45">Operação</div>
                 <h2 className="text-lg font-black tracking-tight" style={{ color: theme.title_color }}>{activeView === "scheduled" ? "Entregas agendadas" : activeView === "history" ? "Histórico de entregas" : "Pedidos para entregar"}</h2>
+                {currentDeliveries.length > 0 && <p className="mt-1 text-xs opacity-75">Toque em um pedido para conferir os detalhes.</p>}
               </div>
-              <div className="text-xs opacity-50">{currentDeliveries.length} {currentDeliveries.length === 1 ? "pedido" : "pedidos"}</div>
+              <div className="text-xs opacity-70">{currentDeliveries.length} {currentDeliveries.length === 1 ? "pedido" : "pedidos"}</div>
             </div>
 
             {currentDeliveries.length === 0 ? (
@@ -1427,8 +1458,8 @@ function CentralPage() {
                 </Button>
               </div>
             ) : (
-              <div className="grid gap-3 xl:grid-cols-2">
-                {displayDeliveries.map((d) => {
+              <div className="grid items-start gap-2 xl:grid-cols-2">
+                {displayDeliveries.map((d, index) => {
                   const addr = [d.order.address, d.order.district, d.order.city].filter(Boolean).join(", ");
                   const busy = busyTrackingCode === d.tracking_code;
                   const paymentParts = normalizePaymentBreakdown(d.order);
@@ -1442,6 +1473,11 @@ function CentralPage() {
                   const requiresProductCheck = courierChecklistRequired(d.status) && products.outgoing.length > 0;
                   const confirmedProducts = requiresProductCheck ? productChecks.confirmedFor(d.courier_token, products.outgoing) : [];
                   const productsReady = !requiresProductCheck || allProductsConfirmed(products.outgoing, confirmedProducts);
+                  const isExpanded = expandedOrderId === d.id;
+                  const nextOrder = displayDeliveries[index + 1];
+                  const summaryLocation = [d.order.city, d.order.district].filter(Boolean).join(" · ") || "Local não informado";
+                  const summaryItems = d.operation_type === "return" ? products.pickup : products.outgoing;
+                  const summary = compactCourierProductSummary(summaryItems, confirmedProducts, requiresProductCheck);
                   const itemCount = isAfterSales
                     ? Number(d.return_info?.quantity || 1)
                     : (d.order.items || []).reduce((n, i) => n + Number(i.qty), 0);
@@ -1449,7 +1485,8 @@ function CentralPage() {
                   return (
                     <article
                       key={d.tracking_code}
-                      className="overflow-hidden"
+                      id={`courier-order-${d.id}`}
+                      className={`scroll-mt-24 overflow-hidden ${isExpanded ? "xl:col-span-2" : ""}`}
                       style={
                         inProgress
                           ? {
@@ -1460,27 +1497,59 @@ function CentralPage() {
                           : cardStyle
                       }
                     >
-                      <div className="p-4 sm:p-5">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="mb-1 flex flex-wrap items-center gap-2">
-                              <span className="text-[11px] font-bold uppercase tracking-[0.12em] opacity-45">
-                                {isAfterSales ? "Pós-venda" : "Pedido"} #{orderShortNumber(d.order.id)}
+                      <button
+                        id={`courier-summary-${d.id}`}
+                        type="button"
+                        aria-expanded={isExpanded}
+                        aria-controls={`courier-details-${d.id}`}
+                        onClick={() => toggleOrderDetails(d.id)}
+                        className="w-full px-3 py-3 text-left outline-none transition focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary sm:px-4"
+                        style={{ color: theme.text_color, background: isExpanded ? (colorMode === "light" ? "#f4faf6" : theme.background_color) : theme.card_color }}
+                      >
+                        <span className="flex items-start gap-2.5 sm:gap-3">
+                          <span
+                            className="flex min-h-11 min-w-11 shrink-0 flex-col items-center justify-center rounded-xl px-1.5 py-1 text-center"
+                            style={{ background: d.route_position != null && d.route_position > 0 ? theme.button_color : `${theme.icon_color}12`, color: d.route_position != null && d.route_position > 0 ? theme.button_text_color : (colorMode === "light" ? "#087a3c" : theme.icon_color) }}
+                          >
+                            {d.route_position != null && d.route_position > 0 ? (
+                              <><span className="text-[9px] font-black uppercase leading-tight">Parada</span><span className="text-xl font-black tabular-nums leading-none">{d.route_position}</span></>
+                            ) : (
+                              <><Package className="h-5 w-5" /><span className="mt-0.5 text-[9px] font-bold">{d.route_group_id ? "Rota" : "Avulsa"}</span></>
+                            )}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block min-w-0 break-words text-base font-bold leading-snug [overflow-wrap:anywhere]" style={{ color: theme.title_color }}>{d.order.customer}</span>
+                            <span className="mt-0.5 flex items-center gap-1 text-xs leading-snug sm:text-sm">
+                              <MapPin className="h-3.5 w-3.5 shrink-0" style={{ color: colorMode === "light" ? "#087a3c" : theme.icon_color }} />
+                              <span className="min-w-0 truncate" title={summaryLocation}>{summaryLocation}</span>
+                            </span>
+                            <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                              <span className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-bold" style={{ background: status.bg, color: theme.title_color }}>
+                                <span className="h-1.5 w-1.5 rounded-full" style={{ background: status.fg }} />{status.label}
                               </span>
-                              <span
-                                className="inline-flex items-center rounded-full px-2 py-1 text-[10px] font-extrabold uppercase tracking-[0.08em]"
-                                style={{ background: operation.bg, color: operation.fg }}
-                              >
-                                {operation.shortLabel}
+                              <span className="whitespace-nowrap font-extrabold tabular-nums" style={{color: colorMode === "light" ? "#087a3c" : theme.title_color}}>{isAfterSales ? operation.shortLabel : brl(d.order.total)}</span>
+                              <span className="inline-flex items-center gap-1 font-semibold" style={{color: summary.complete ? (colorMode === "light" ? "#166534" : "#86efac") : theme.text_color}}>
+                                {summary.complete && <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />}
+                                {summary.label}
                               </span>
-                              <span className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-extrabold uppercase tracking-[0.08em]" style={{ background: status.bg, color: status.fg }}>
-                                <span className="h-1.5 w-1.5 rounded-full" style={{ background: status.fg }} /> {status.label}
-                              </span>
-                            </div>
-                            <h3 className="truncate text-lg font-black tracking-tight" style={{ color: theme.title_color }}>{d.order.customer}</h3>
+                              {isScheduledForFuture && <span className="inline-flex items-center gap-1 font-semibold"><CalendarDays className="h-3.5 w-3.5 shrink-0" />{formatCentralScheduledDate(d.scheduled_for!)}</span>}
+                            </span>
+                          </span>
+                          <span className="grid h-9 w-7 shrink-0 place-items-center rounded-lg" style={{ color: colorMode === "light" ? "#087a3c" : theme.button_color }} aria-hidden="true">
+                            {isExpanded ? <ChevronUp className="h-5 w-5" /> : <ChevronDown className="h-5 w-5" />}
+                          </span>
+                        </span>
+                      </button>
+                      <div id={`courier-details-${d.id}`} role="region" aria-labelledby={`courier-summary-${d.id}`} hidden={!isExpanded}>
+                      {isExpanded && (<>
+                        <div className="border-t p-3 sm:p-5" style={{ borderColor: theme.card_border_color }}>
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className="font-semibold">{isAfterSales ? "Pós-venda" : "Pedido"} #{orderShortNumber(d.order.id)}</span>
+                            <span className="opacity-70">{formatRelative(d.created_at)}</span>
                           </div>
-                          <div className="shrink-0 text-right text-[11px] opacity-45">{formatRelative(d.created_at)}</div>
-                        </div>
+                          <span className="mt-2 inline-flex items-center rounded-full px-2 py-1 text-[10px] font-extrabold uppercase tracking-[0.08em]" style={{ background: operation.bg, color: operation.fg }}>
+                            {operation.label}
+                          </span>
 
                         {d.route_group_id && (
                           <div className="mt-3 flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold" style={{borderColor:theme.card_border_color,color:theme.title_color}}><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full" style={{background:theme.button_color,color:theme.button_text_color}}>{d.route_position}</span><span>Parada {d.route_position} · {d.route_name || "Rota planejada"}</span></div>
@@ -1672,6 +1741,18 @@ function CentralPage() {
                             </Button>
                           )}
                         </div>
+                      </div>
+                      <div className="flex flex-wrap gap-2 border-t p-3" style={{ borderColor: theme.card_border_color, background: theme.card_color }}>
+                        <Button type="button" variant="outline" onClick={() => closeOrderDetails(d.id)} className="min-h-11 flex-1 rounded-xl font-semibold" style={{ borderColor: theme.card_border_color, background: theme.card_color, color: theme.title_color }}>
+                          <ChevronUp className="mr-1 h-4 w-4" /> Recolher
+                        </Button>
+                        {nextOrder && (
+                          <Button type="button" variant="outline" onClick={() => showOrderDetails(nextOrder.id)} className="min-h-11 flex-1 rounded-xl font-semibold" style={{ borderColor: theme.card_border_color, background: theme.card_color, color: theme.title_color }}>
+                            Próximo pedido <ChevronRight className="ml-1 h-4 w-4" />
+                          </Button>
+                        )}
+                      </div>
+                      </>)}
                       </div>
                     </article>
                   );
