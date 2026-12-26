@@ -124,18 +124,6 @@ export function allProductsConfirmed(lines: readonly CourierProductLine[], confi
 export function courierChecklistRequired(status: string): boolean {
   return ["aguardando_motoboy","preparando"].includes(status);
 }
-
-/** Persist the start before trying GPS. A slow or denied location permission
- * must never prevent the courier from accessing payment, proof and signature. */
-export async function beginCourierDelivery(
-  confirmStart: () => Promise<boolean>,
-  startTracking: () => Promise<void>,
-  onTrackingError: (error: unknown) => void,
-): Promise<boolean> {
-  if (!await confirmStart()) return false;
-  void Promise.resolve().then(startTracking).catch(onTrackingError);
-  return true;
-}
 export function productChecklistProgress(lines: readonly CourierProductLine[], confirmed: readonly string[]) {
   const keys=new Set(confirmed);
   const total=lines.reduce((sum,line)=>sum+(line.quantity??0),0);
