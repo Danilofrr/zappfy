@@ -1406,9 +1406,11 @@ function CentralPage() {
               <p className="mt-0.5 break-words text-xs opacity-75">{nextAddress||"Endereço não informado"}</p>
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2">
-              {nextDestination&&<a className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold" style={{background:theme.button_color,color:theme.button_text_color}} href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(nextDestination)}&travelmode=driving`} target="_blank" rel="noreferrer"><Navigation className="h-4 w-4"/>Ir agora</a>}
-              <Button type="button" variant="outline" size="sm" onClick={()=>showOrderDetails(nextRouteDelivery.id)}><Package className="mr-1 h-4 w-4"/>Ver pedido</Button>
-              <Button type="button" variant="outline" size="sm" onClick={()=>{setExpandedOrderId(null);setActiveView("map");}}><MapPinned className="mr-1 h-4 w-4"/>Ver mapa</Button>
+              {nextDestination&&<a className="inline-flex h-10 items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold" style={{background:theme.button_color,color:theme.button_text_color}} href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(nextDestination)}&travelmode=driving`} target="_blank" rel="noreferrer"><Navigation className="h-4 w-4"/>Ir agora</a>}
+              <Button type="button" variant="outline" size="sm" onClick={()=>showOrderDetails(nextRouteDelivery.id)} className="h-10 rounded-xl px-3 font-bold"
+                style={{ background: theme.card_color, borderColor: theme.card_border_color, color: colorMode === "light" ? "#087a3c" : theme.title_color }}><Package className="mr-1 h-4 w-4"/>Ver pedido</Button>
+              <Button type="button" variant="outline" size="sm" onClick={()=>{setExpandedOrderId(null);setActiveView("map");}} className="h-10 rounded-xl px-3 font-bold"
+                style={{ background: theme.card_color, borderColor: theme.card_border_color, color: colorMode === "light" ? "#087a3c" : theme.title_color }}><MapPinned className="mr-1 h-4 w-4"/>Ver mapa</Button>
             </div>
           </section>
         )}
@@ -1512,7 +1514,7 @@ function CentralPage() {
                             style={{ background: d.route_position != null && d.route_position > 0 ? theme.button_color : `${theme.icon_color}12`, color: d.route_position != null && d.route_position > 0 ? theme.button_text_color : (colorMode === "light" ? "#087a3c" : theme.icon_color) }}
                           >
                             {d.route_position != null && d.route_position > 0 ? (
-                              <><span className="text-[9px] font-black uppercase leading-tight">Parada</span><span className="text-xl font-black tabular-nums leading-none">{d.route_position}</span></>
+                              <><span className="sr-only">Número da parada </span><span className="text-2xl font-black tabular-nums leading-none">{d.route_position}</span></>
                             ) : (
                               <><Package className="h-5 w-5" /><span className="mt-0.5 text-[9px] font-bold">{d.route_group_id ? "Rota" : "Avulsa"}</span></>
                             )}
