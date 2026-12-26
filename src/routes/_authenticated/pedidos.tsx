@@ -1180,8 +1180,12 @@ function PedidosPage() {
                       {(o.items ?? []).reduce((n, it) => n + it.qty, 0)} item(s) ·{" "}
                       {formatPaymentBreakdown(o)}
                     </div>
-                    <div className="mt-1 text-xs text-muted-foreground">
-                      {[o.district, fmtDate(o.date)].filter(Boolean).join(" · ")}
+                    <div className="mt-1 break-words text-xs text-muted-foreground">
+                      <span className="font-medium text-foreground">
+                        {o.city?.trim() || "Cidade não informada"}
+                      </span>
+                      {" / "}{o.district?.trim() || "Bairro não informado"}
+                      {" · "}{fmtDate(o.date)}
                     </div>
                     <div className="mt-1 text-xs">
                       <Bike className="mr-1 inline h-3.5 w-3.5" />
@@ -1226,9 +1230,9 @@ function PedidosPage() {
                   {canViewFinancial ? (
                     <>
                       <col className="w-[3%]" />
-                      <col className="w-[12%]" />
-                      <col className="w-[15%]" />
-                      <col className="w-[8%]" />
+                      <col className="w-[11%]" />
+                      <col className="w-[14%]" />
+                      <col className="w-[10%]" />
                       <col className="w-[9%]" />
                       <col className="w-[8%]" />
                       <col className="w-[8%]" />
@@ -1239,9 +1243,9 @@ function PedidosPage() {
                   ) : (
                     <>
                       <col className="w-[3%]" />
-                      <col className="w-[13%]" />
-                      <col className="w-[17%]" />
-                      <col className="w-[8%]" />
+                      <col className="w-[12%]" />
+                      <col className="w-[16%]" />
+                      <col className="w-[10%]" />
                       <col className="w-[11%]" />
                       <col className="w-[8%]" />
                       <col className="w-[9%]" />
@@ -1264,7 +1268,7 @@ function PedidosPage() {
                     </th>
                     <th className="text-left px-2 py-3 font-medium">Cliente</th>
                     <th className="text-left px-2 py-3 font-medium">Produto</th>
-                    <th className="text-left px-2 py-3 font-medium">Bairro</th>
+                    <th className="text-left px-2 py-3 font-medium">Cidade / Bairro</th>
                     <th className="text-left px-2 py-3 font-medium">Motoboy</th>
                     <th className="text-left px-2 py-3 font-medium">Data</th>
                     <th className="text-right px-2 py-3 font-medium">Valor</th>
@@ -1319,7 +1323,14 @@ function PedidosPage() {
                               {formatPaymentBreakdown(o)}
                             </div>
                           </td>
-                          <td className="px-2 py-3 truncate">{o.district}</td>
+                          <td className="px-2 py-3">
+                            <div className="font-medium break-words leading-tight">
+                              {o.city?.trim() || "Cidade não informada"}
+                            </div>
+                            <div className="mt-0.5 break-words text-xs leading-tight text-muted-foreground">
+                              {o.district?.trim() || "Bairro não informado"}
+                            </div>
+                          </td>
                           <td className="px-2 py-3 text-xs">
                             <div className="truncate">
                               {assignmentByOrder.get(o.id)?.courier_name || (assignmentsReady ? "Não atribuído" : assignmentsQuery.isError ? "Indisponível" : "Carregando…")}
