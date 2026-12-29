@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveRouteOrigin, municipalReferencePoints, assignCourierSlot, balancedCounts, buildAutomaticRoutes, chooseOrders, filterStopsByDate, orderDateRange, shiftDateKey } from "../src/lib/automatic-route-planner.ts";
+import { resolveRouteOrigin, municipalReferencePoints, assignCourierSlot, balancedCounts, buildAutomaticRoutes, editAutomaticRoutePreview, chooseOrders, filterStopsByDate, orderDateRange, shiftDateKey } from "../src/lib/automatic-route-planner.ts";
 import type { RouteStop } from "../src/lib/delivery-route-planner.ts";
 
 function stop(id:string,city:string|null,district="Centro",date="2026-12-20T15:00:00Z"):RouteStop {
@@ -115,4 +115,50 @@ test("pinos municipais antecipados não inventam pontos para cidades desconhecid
  assert.equal(result.size,2);
  assert.ok(result.has("a")&&result.has("b"));
  assert.equal(result.has("x"),false);
+});
+
+test("retirar um de 20 pedidos mantém 9/10, a sequência, os motoboys e o pedido fora do envio",()=>{
+  const origin=resolveRouteOrigin("Limoeiro - PE")!;
+  const routes=buildAutomaticRoutes([...many(10,"Recife","r"),...many(10,"Limoeiro","l")],[10,10],origin);
+  const removed=routes[0].stops[4];
+  const preview=editAutomaticRoutePreview(routes,["motoboy-a","motoboy-b"],[removed.id],origin);
+  assert.deepEqual(routes.map(r=>r.stops.length),[10,10]);
+  assert.deepEqual(preview.routes.map(r=>r.stops.length),[9,10]);
+  assert.deepEqual(preview.assignments.map(r=>r.courier_id),["motoboy-a","motoboy-b"]);
+  assert.deepEqual(preview.assignments[0].order_ids,routes[0].stops.filter(s=>s.id!==removed.id).map(s=>s.id));
+  assert.deepEqual(preview.assignments[1].order_ids,routes[1].stops.map(s=>s.id));
+  const assigned=preview.assignments.flatMap(r=>r.order_ids);
+  assert.equal(assigned.length,19);
+  assert.equal(new Set(assigned).size,19);
+  assert.ok(!assigned.includes(removed.id));
+  assert.deepEqual(preview.excluded,[{stop:removed,routeIndex:0,courierId:"motoboy-a"}]);
+  assert.equal(preview.routes[0].municipalCount,9);
+  const restored=editAutomaticRoutePreview(routes,["motoboy-a","motoboy-b"],[],origin);
+  assert.deepEqual(restored.routes,routes);
+  assert.equal(restored.excluded.length,0);
+  assert.equal(restored.assignments.flatMap(r=>r.order_ids).length,20);
+});
+test("retirar último pedido de uma rota nunca envia uma rota vazia nem troca o motoboy da outra",()=>{
+  const origin=resolveRouteOrigin("Limoeiro - PE")!;
+  const routes=buildAutomaticRoutes([stop("a","Limoeiro"),stop("b","Recife")],[1,1],origin);
+  const preview=editAutomaticRoutePreview(routes,["a-driver","b-driver"],[routes[0].stops[0].id],origin);
+  assert.deepEqual(preview.routes.map(r=>r.stops.length),[0,1]);
+  assert.deepEqual(preview.routes[0].cities,[]);
+  assert.equal(preview.routes[0].municipalCount,0);
+  assert.deepEqual(preview.assignments,[{name:routes[1].name,courier_id:"b-driver",order_ids:[routes[1].stops[0].id]}]);
+  const none=editAutomaticRoutePreview(routes,["a-driver","b-driver"],routes.flatMap(r=>r.stops.map(s=>s.id)),origin);
+  assert.deepEqual(none.assignments,[]);
+  assert.equal(none.excluded.length,2);
+});
+test("retirar um pedido atualiza cidades, GPS e referências sem mudar os outros pedidos",()=>{
+  const origin=resolveRouteOrigin("Limoeiro - PE")!;
+  const orders=[{...stop("gps","Recife"),latitude:-8.05,longitude:-34.9},stop("local","Limoeiro"),stop("unknown",null)];
+  const routes=buildAutomaticRoutes(orders,[3],origin);
+  const preview=editAutomaticRoutePreview(routes,["driver"],["gps","unknown"],origin);
+  assert.deepEqual(preview.routes[0].cities,["Limoeiro"]);
+  assert.equal(preview.routes[0].gpsCount,0);
+  assert.equal(preview.routes[0].unknownCount,0);
+  assert.equal(preview.routes[0].municipalCount,1);
+  assert.equal(preview.assignments[0].name,"Rota 1 · Limoeiro");
+  assert.deepEqual(preview.assignments[0].order_ids,["local"]);
 });

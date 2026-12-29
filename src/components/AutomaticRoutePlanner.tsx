@@ -1,19 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Bike, CalendarDays, CheckCircle2, ChevronDown, MapPin, Package, Route as RouteIcon, Sparkles, Users } from "lucide-react";
+import { ArrowDown, ArrowUp, Bike, CalendarDays, CheckCircle2, ChevronDown, MapPin, Package, Route as RouteIcon, RotateCcw, Sparkles, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { useStore } from "@/lib/store";
 import { addressText, mapsStopUrl, type RouteStop } from "@/lib/delivery-route-planner";
-import { assignCourierSlot, balancedCounts, buildAutomaticRoutes, chooseOrders, resolveRouteOrigin, suggestRouteOrigins, MAX_AUTO_COURIERS, MAX_AUTO_ORDERS, type AutomaticRoute, type DateRange } from "@/lib/automatic-route-planner";
+import { assignCourierSlot, balancedCounts, buildAutomaticRoutes, chooseOrders, editAutomaticRoutePreview, resolveRouteOrigin, suggestRouteOrigins, MAX_AUTO_COURIERS, MAX_AUTO_ORDERS, type AutomaticRoute, type DateRange } from "@/lib/automatic-route-planner";
 
 type Courier = {id:string;name:string;active:boolean;is_online:boolean};
 type Props = {
   storeId:string; day:string; today:string; range:DateRange; pending:RouteStop[]; couriers:Courier[];
   loading:boolean; saving:boolean; setSaving:(saving:boolean)=>void; onAssigned:()=>void;
 };
-type Generated = {signature:string; routes:AutomaticRoute[]; courierIds:string[]};
+type Generated = {signature:string; routes:AutomaticRoute[]; courierIds:string[]; excludedIds:string[]};
 const selectClass="h-10 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-sm text-foreground";
 const dateLabel=(key:string)=>key.split("-").reverse().join("/");
 
@@ -57,9 +57,23 @@ export function AutomaticRoutePlanner({storeId,day,today,range,pending,couriers,
   const signatureFor=(ids:readonly string[])=>JSON.stringify([storeId,day,range.from,range.to,origin?.city,origin?.state,ids,capacities,selectedOrders.map(s=>[s.id,s.date,s.address,s.city,s.district,s.latitude,s.longitude])]);
   const signature=signatureFor(chosenIds);
   const stale=!!generated&&generated.signature!==signature;
-  const generatedOrders=generated?.routes.reduce((count,r)=>count+r.stops.length,0)??0;
-  const generatedUnknown=generated?.routes.reduce((count,r)=>count+r.unknownCount,0)??0;
-  const generatedIncomplete=generated?.routes.flatMap(r=>r.stops).filter(s=>!s.city||!s.address).length??0;
+  const preview=useMemo(()=>generated?editAutomaticRoutePreview(generated.routes,generated.courierIds,generated.excludedIds,origin??undefined):null,[generated,origin]);
+  const generatedOrders=preview?.routes.reduce((count,r)=>count+r.stops.length,0)??0;
+  const generatedUnknown=preview?.routes.reduce((count,r)=>count+r.unknownCount,0)??0;
+  const generatedIncomplete=preview?.routes.flatMap(r=>r.stops).filter(s=>!s.city||!s.address).length??0;
+  const activeRouteCount=preview?.assignments.length??0;
+  const canAssign=canGenerate&&!stale&&generatedOrders>0&&activeRouteCount>0;
+
+  function setStopExcluded(id:string,excluded:boolean) {
+    if (!canGenerate || stale) return;
+    setGenerated(previous=>{
+      if(!previous || previous.signature!==signature || !previous.routes.some(route=>route.stops.some(stop=>stop.id===id))) return previous;
+      const excludedIds=excluded
+        ? [...new Set([...previous.excludedIds,id])]
+        : previous.excludedIds.filter(value=>value!==id);
+      return {...previous,excludedIds};
+    });
+  }
 
   function updateDriver(index:number,id:string) {
     if (saving || !availableDrivers.some(c=>c.id===id)) return;
@@ -77,23 +91,24 @@ export function AutomaticRoutePlanner({storeId,day,today,range,pending,couriers,
   }
   function generate() {
     if(!canGenerate||!origin) return;
+    if(generated?.excludedIds.length&&!window.confirm("Ao organizar novamente, os pedidos retirados poderão voltar para as rotas. Deseja gerar uma nova distribuição?")) return;
     try {
       const routes=buildAutomaticRoutes(selectedOrders,capacities,origin);
-      setGenerated({signature,routes,courierIds:[...chosenIds]});
+      setGenerated({signature,routes,courierIds:[...chosenIds],excludedIds:[]});
       toast.success(routes.length+" rotas planejadas automaticamente");
     } catch(error) {toast.error(error instanceof Error?error.message:"Não foi possível gerar as rotas.");}
   }
   async function assign() {
-    if(!canGenerate||!generated||stale) return;
+    if(!canAssign||!preview) return;
     if(generatedIncomplete>0&&!window.confirm("Há "+generatedIncomplete+" pedido(s) com endereço ou cidade incompletos. Confirma a atribuição de todas as rotas?")) return;
     setSaving(true);
     try {
       const {error}=await (supabase as any).rpc("save_delivery_routes_batch",{
         _store_id:storeId,_scheduled_for:day,_order_from:range.from,_order_to:range.to,
-        _routes:generated.routes.map((route,i)=>({name:route.name,courier_id:generated.courierIds[i],order_ids:route.stops.map(s=>s.id)})),
+        _routes:preview.assignments,
       });
       if(error) throw new Error(error.message);
-      toast.success(generatedOrders+" entregas distribuídas entre "+generated.routes.length+" motoboy(s)!");
+      toast.success(generatedOrders+" entregas distribuídas entre "+activeRouteCount+" motoboy(s)!");
       setGenerated(null);onAssigned();
     } catch(error) {toast.error(error instanceof Error?error.message:"Não foi possível atribuir as rotas. Nenhuma rota do lote foi salva.");}
     finally {setSaving(false);}
@@ -141,7 +156,7 @@ export function AutomaticRoutePlanner({storeId,day,today,range,pending,couriers,
           <p className="text-xs text-muted-foreground">A divisão automática prioriza quantidades equilibradas e a proximidade. A divisão personalizada mantém as quantidades informadas.</p>
         </div>
         <div className="min-w-0 space-y-3">
-          <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">Motoboys selecionados</h3><span className="text-xs font-medium text-muted-foreground">{sum||0} / {Math.max(0,total||0)} pedidos</span></div>
+          <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">Motoboys selecionados</h3><span className="text-xs font-medium text-muted-foreground">{sum||0} / {Math.max(0,total||0)} pedidos iniciais</span></div>
           {!availableDrivers.length&&<p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">Cadastre um motoboy ativo na aba Motoboys.</p>}
           {chosenIds.length>1&&<p className="text-xs text-muted-foreground">Use as setas ou escolha outro motoboy no campo para trocar as posições. A quantidade de pedidos permanece na posição da rota.</p>}
           {chosenIds.map((id,index)=><div className="flex items-end gap-2 rounded-xl border bg-background/40 p-3 sm:gap-3" key={index}>
@@ -165,32 +180,43 @@ export function AutomaticRoutePlanner({storeId,day,today,range,pending,couriers,
       </div>
     </section>
 
-    {generated&&<section className="space-y-4">
+    {generated&&preview&&<section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="flex items-center gap-2 font-semibold"><RouteIcon className="h-5 w-5 text-primary"/>Rotas planejadas</h2><p className="mt-1 text-sm text-muted-foreground">{generatedOrders} pedidos · {generated.routes.length} motoboys · {dateLabel(day)}. Confira a distribuição e atribua todas juntas.</p></div>
+        <div><h2 className="flex items-center gap-2 font-semibold"><RouteIcon className="h-5 w-5 text-primary"/>Rotas planejadas</h2><p className="mt-1 text-sm text-muted-foreground">{generatedOrders} pedidos · {activeRouteCount} motoboy(s) · {dateLabel(day)}. Abra a lista de cada rota para retirar pedidos antes de atribuir.</p></div>
         <span className="flex items-center gap-1 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary"><CheckCircle2 className="h-3.5 w-3.5"/>Prévia gerada</span>
       </div>
       {stale&&<div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">A origem, o período, os pedidos ou os entregadores mudaram. Gere as rotas novamente antes de atribuir.</div>}
       {generatedUnknown>0&&<div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">{generatedUnknown} pedidos sem referência GPS ou municipal. A organização considerou a cidade e o bairro informados, quando disponíveis.</div>}
       {generatedIncomplete>0&&<div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">{generatedIncomplete} pedidos com endereço ou cidade incompletos. Confira antes de enviar.</div>}
       <div className="grid items-start gap-3 md:grid-cols-2 2xl:grid-cols-3">
-        {generated.routes.map((route,index)=><article key={index} className="min-w-0 overflow-hidden rounded-2xl border bg-card">
+        {preview.routes.map((route,index)=><article key={index} className="min-w-0 overflow-hidden rounded-2xl border bg-card">
           <div className="border-b p-4">
             <div className="flex items-center justify-between gap-3"><div className="min-w-0"><p className="text-xs font-semibold text-primary">ROTA {index+1}</p><h3 className="mt-1 break-words text-base font-bold">{availableDrivers.find(c=>c.id===generated.courierIds[index])?.name||"Entregador"}</h3></div><div className="rounded-xl bg-primary/10 p-3 text-center text-primary"><p className="text-xl font-bold tabular-nums">{route.stops.length}</p><p className="text-[11px]">entregas</p></div></div>
-            <p className="mt-3 flex items-start gap-1.5 break-words text-sm font-medium"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary"/>{route.cities.join(" → ")||"Cidade não informada"}</p>
+            <p className="mt-3 flex items-start gap-1.5 break-words text-sm font-medium"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary"/>{route.stops.length?(route.cities.join(" → ")||"Cidade não informada"):"Nenhum pedido nesta rota"}</p>
             <p className="mt-2 text-xs text-muted-foreground">{route.gpsCount} GPS · {route.municipalCount} referência municipal{route.unknownCount?" · "+route.unknownCount+" sem referência":""}</p>
           </div>
           <details className="group">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm font-medium hover:bg-muted/40">Ver sequência das {route.stops.length} paradas <ChevronDown className="h-4 w-4 text-muted-foreground group-open:rotate-180"/></summary>
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm font-medium hover:bg-muted/40">Ver e editar pedidos ({route.stops.length}) <ChevronDown className="h-4 w-4 text-muted-foreground group-open:rotate-180"/></summary>
             <ol className="max-h-80 space-y-2 overflow-y-auto border-t p-3">
-              {route.stops.map((s,i)=><li key={s.id} className="flex items-start gap-2 rounded-lg border p-2.5"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">{i+1}</span><div className="min-w-0 flex-1"><p className="break-words text-sm font-medium">{s.customer}</p><p className="break-words text-xs text-muted-foreground">{addressText(s)||"Endereço não informado"}</p>{s.address&&s.city&&<a href={mapsStopUrl(s)} target="_blank" rel="noreferrer" className="text-xs font-semibold text-primary hover:underline">Mapa</a>}</div></li>)}
+              {route.stops.length===0&&<li className="p-2 text-sm text-muted-foreground">Esta rota não será atribuída. Recoloque um pedido para incluí-la novamente.</li>}
+              {route.stops.map((s,i)=><li key={s.id} className="flex items-start gap-2 rounded-lg border p-2.5"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">{i+1}</span><div className="min-w-0 flex-1"><p className="break-words text-sm font-medium">{s.customer}</p><p className="break-words text-xs text-muted-foreground">{addressText(s)||"Endereço não informado"}</p>{s.address&&s.city&&<a href={mapsStopUrl(s)} target="_blank" rel="noreferrer" className="text-xs font-semibold text-primary hover:underline">Mapa</a>}</div><Button type="button" size="sm" variant="ghost" className="h-9 shrink-0 gap-1 px-2 text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={!canGenerate||stale} onClick={()=>setStopExcluded(s.id,true)} aria-label={"Retirar pedido de "+s.customer+" da rota"} title="Retirar da rota"><X className="h-4 w-4"/><span>Retirar</span></Button></li>)}
             </ol>
           </details>
         </article>)}
       </div>
+      {preview.excluded.length>0&&<section className="rounded-2xl border bg-card p-4">
+        <h3 className="flex items-center gap-2 text-sm font-semibold"><Package className="h-4 w-4 text-muted-foreground"/>Pedidos retirados ({preview.excluded.length})</h3>
+        <p className="mt-1 text-xs text-muted-foreground">Estes pedidos permanecerão sem motoboy. Você pode recolocá-los na rota antes de confirmar.</p>
+        <ul className="mt-3 max-h-64 space-y-2 overflow-y-auto">
+          {preview.excluded.map(({stop,routeIndex,courierId})=><li key={stop.id} className="flex items-center gap-2 rounded-lg border p-2.5">
+            <div className="min-w-0 flex-1"><p className="break-words text-sm font-medium">{stop.customer}</p><p className="break-words text-xs text-muted-foreground">{addressText(stop)||"Endereço não informado"}</p><p className="text-xs text-muted-foreground">Rota {routeIndex+1} · {availableDrivers.find(c=>c.id===courierId)?.name||"Entregador"}</p></div>
+            <Button type="button" size="sm" variant="outline" className="shrink-0" disabled={!canGenerate||stale} onClick={()=>setStopExcluded(stop.id,false)} aria-label={"Recolocar pedido de "+stop.customer+" na rota"}><RotateCcw className="mr-1 h-3.5 w-3.5"/>Recolocar</Button>
+          </li>)}
+        </ul>
+      </section>}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card p-4">
-        <div className="min-w-0 flex-1"><h3 className="font-semibold text-sm">Pronto para atribuir</h3><p className="mt-1 text-xs text-muted-foreground">A sequência será enviada à Central de Entregas de cada motoboy. Nenhum pedido será atribuído duas vezes.</p></div>
-        <Button size="lg" disabled={!canGenerate||stale} onClick={assign}><Bike className="mr-2 h-4 w-4"/>{saving?"Atribuindo...":"Atribuir todas as "+generated.routes.length+" rotas"}</Button>
+        <div className="min-w-0 flex-1"><h3 className="font-semibold text-sm">Pronto para atribuir</h3><p className="mt-1 text-xs text-muted-foreground">{generatedOrders>0?generatedOrders+" pedido(s) em "+activeRouteCount+" rota(s) serão enviados à Central de Entregas.":"Recoloque pelo menos um pedido para atribuir uma rota."}{preview.excluded.length>0?" "+preview.excluded.length+" pedido(s) ficarão sem motoboy.":""}</p></div>
+        <Button size="lg" disabled={!canAssign} onClick={assign}><Bike className="mr-2 h-4 w-4"/>{saving?"Atribuindo...":"Atribuir "+generatedOrders+" pedidos"}</Button>
       </div>
       <p className="text-xs text-muted-foreground">A sequência parte da cidade de saída, mantém as paradas por região e usa GPS disponível, referência municipal e bairros cadastrados. É uma estimativa geográfica, sem cálculo de trânsito ou trajeto rodoviário em tempo real.</p>
     </section>}

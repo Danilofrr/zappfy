@@ -300,11 +300,37 @@ export function buildAutomaticRoutes(stops:RouteStop[], capacities:number[], ori
       if(score<best){best=score;path=candidate;}
     }
     const entries=origin?sequenceFromOrigin(group.map(i=>points[i]),origin):path.map(i=>points[i]);
-    const cities=[...new Map(entries.filter(p=>p.city).map(p=>[p.city,p.stop.city!.trim()])).values()];
-    const label=cities.length?cities.slice(0,2).join(" + ")+(cities.length>2?" + "+(cities.length-2):""):"Revisar endereços";
-    return {stops:entries.map(p=>p.stop),name:("Rota "+(index+1)+" · "+label).slice(0,100),cities,
-      gpsCount:entries.filter(p=>p.quality==="gps").length,municipalCount:entries.filter(p=>p.quality==="municipality").length,unknownCount:entries.filter(p=>p.quality==="unknown").length};
+    return summarizeRoute(entries,index);
   });
+}
+
+function summarizeRoute(entries:Location[],index:number):AutomaticRoute {
+  const cities=[...new Map(entries.filter(p=>p.city).map(p=>[p.city,p.stop.city!.trim()])).values()];
+  const label=cities.length?cities.slice(0,2).join(" + ")+(cities.length>2?" + "+(cities.length-2):""):"Revisar endereços";
+  return {stops:entries.map(p=>p.stop),name:("Rota "+(index+1)+" · "+label).slice(0,100),cities,
+    gpsCount:entries.filter(p=>p.quality==="gps").length,municipalCount:entries.filter(p=>p.quality==="municipality").length,unknownCount:entries.filter(p=>p.quality==="unknown").length};
+}
+
+/** Edit only the preview. Keep each courier's original slot and remaining stop
+ * order; exclusions are not assigned, cancelled, or silently redistributed.
+ * Filtering the original lists also lets the operator restore the exact stop. */
+export function editAutomaticRoutePreview(
+  original:readonly AutomaticRoute[], courierIds:readonly string[], excludedIds:readonly string[], origin?:RouteOrigin,
+) {
+  const excludedSet=new Set(excludedIds);
+  const excluded: {stop:RouteStop;routeIndex:number;courierId:string}[]=[];
+  const assignments: {name:string;courier_id:string;order_ids:string[]}[]=[];
+  const routes=original.map((route,index)=>{
+    const remaining=route.stops.filter(stop=>{
+      if(!excludedSet.has(stop.id)) return true;
+      excluded.push({stop,routeIndex:index,courierId:courierIds[index]});
+      return false;
+    });
+    const edited=remaining.length===route.stops.length?route:summarizeRoute(locations(remaining,origin?.state),index);
+    if(remaining.length) assignments.push({name:edited.name,courier_id:courierIds[index],order_ids:remaining.map(stop=>stop.id)});
+    return edited;
+  });
+  return {routes,excluded,assignments};
 }
 
 /** Put a courier in a route slot. If already selected, exchange the two slots
