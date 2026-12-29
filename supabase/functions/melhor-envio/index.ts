@@ -1,0 +1,131 @@
+import {createClient} from "npm:@supabase/supabase-js@2";
+import {cep,parcel,rates} from "./freight.ts";
+
+const env=(key:string)=>Deno.env.get(key) || "";
+const url=env("SUPABASE_URL");
+const db=createClient(url,env("SUPABASE_SERVICE_ROLE_KEY"),{auth:{persistSession:false,autoRefreshToken:false}});
+const host="https://sandbox.melhorenvio.com.br";
+const callback=url+"/functions/v1/melhor-envio";
+const client_id=env("ME_SANDBOX_CLIENT_ID"),client_secret=env("ME_SANDBOX_CLIENT_SECRET"),contact=env("ME_CONTACT_EMAIL");
+const ready=Boolean(client_id && client_secret && contact);
+const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, x-client-info, content-type","Cache-Control":"no-store","Referrer-Policy":"no-referrer"};
+const table=()=>db.from("me_sandbox");
+class Failure extends Error {}
+function check(result:any){
+  if(result.error) throw new Failure("Falha ao acessar a configuração.");
+  return result.data;
+}
+async function post(path:string,body:object,token?:string){
+  const res=await fetch(host+path,{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),
+    headers:{"Content-Type":"application/json",Accept:"application/json","User-Agent":"Zappfy ("+contact+")",
+    ...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify(body)});
+  if(!res.ok) throw new Failure("Melhor Envio retornou "+res.status+". Confira os dados e a autorização.");
+  return res.json();
+}
+async function owner(store:string,user:string){
+  if(!check(await db.from("stores").select("id").eq("id",store).eq("owner_id",user).maybeSingle()))
+    throw new Failure("Somente o proprietário da loja pode configurar o frete.");
+}
+async function tokens(grant:object){
+  const t=await post("/oauth/token",{client_id,client_secret,redirect_uri:callback,...grant});
+  if(!t.access_token || !t.refresh_token || !(Number(t.expires_in)>0)) throw new Failure("Autorize a conta novamente.");
+  return {access_token:t.access_token,refresh_token:t.refresh_token,expires_at:new Date(Date.now()+1000*t.expires_in).toISOString()};
+}
+async function authorize(u:URL){
+  const state=u.searchParams.get("state"),code=u.searchParams.get("code");
+  if(!state || !code || !ready) return "Autorização incompleta. Volte à Zappfy e tente novamente.";
+  const now=new Date().toISOString();
+  const row=check(await table().update({nonce:null,valid_until:null,updated_at:now}).eq("nonce",state)
+    .gt("valid_until",now).select("store_id,owner_id").maybeSingle());
+  if(!row) return "Link expirado. Inicie uma nova conexão na Zappfy.";
+  await owner(row.store_id,row.owner_id);
+  check(await table().update(await tokens({grant_type:"authorization_code",code})).eq("store_id",row.store_id)
+    .eq("owner_id",row.owner_id).eq("updated_at",now).select("store_id").single());
+  return "Conta de testes conectada. Volte à Zappfy e clique em Atualizar.";
+}
+Deno.serve(async req=>{
+  if(req.method==="OPTIONS") return new Response(null,{headers});
+  const json=(data:unknown,status=200)=>Response.json(data,{headers,status});
+  try{
+    if(req.method==="GET") return new Response(await authorize(new URL(req.url)),{headers});
+    if(req.method!=="POST") return json({},405);
+    const jwt=req.headers.get("Authorization")?.replace(/^Bearer /i,"");
+    if(!jwt) return json({},401);
+    const {data:{user}}=await db.auth.getUser(jwt);
+    if(!user) return json({},401);
+    const b=await req.json(), store_id=b.storeId, owner_id=user.id;
+    await owner(store_id,owner_id);
+    const own=()=>table().select("*").eq("store_id",store_id).eq("owner_id",owner_id);
+    const row=check(await own().maybeSingle());
+    const update=async (patch:object)=>check(await table().update({...patch,updated_at:new Date().toISOString()})
+      .eq("store_id",store_id).eq("owner_id",owner_id).eq("updated_at",row.updated_at).select("store_id").single());
+    if(b.action==="status") return json({ready,connected:!!row?.refresh_token,origin:row?.origin,packages:row?.packages??{},callback});
+    if(b.action==="disconnect"){
+      check(await table().delete().eq("store_id",store_id).eq("owner_id",owner_id));
+      return json({ok:true});
+    }
+    if(!ready) return json({error:"Configure as credenciais de teste no Supabase."});
+    if(b.action==="connect"){
+      const nonce=crypto.randomUUID();
+      const patch={nonce,valid_until:new Date(Date.now()+600000).toISOString()};
+      if(row) await update(patch);
+      else {
+        check(await table().delete().eq("store_id",store_id).neq("owner_id",owner_id));
+        check(await table().insert({store_id,owner_id,...patch}));
+      }
+      const scope="shipping-calculate cart-write cart-read shipping-checkout shipping-generate shipping-print shipping-tracking orders-read";
+      return json({url:host+"/oauth/authorize?"+new URLSearchParams({client_id,redirect_uri:callback,response_type:"code",state:nonce,scope})});
+    }
+    if(!row?.refresh_token) return json({error:"Conecte uma conta de teste."});
+    if(b.action==="save"){
+      const product=check(await db.from("products").select("id").eq("store_id",store_id).eq("id",b.productId).single());
+      await update({origin:cep(b.origin),packages:{...row.packages,[product.id]:parcel(b.box)}});
+      return json({ok:true});
+    }
+    let token=row.access_token;
+    if(Date.parse(row.expires_at)<Date.now()+120000){
+      const fresh=await tokens({grant_type:"refresh_token",refresh_token:row.refresh_token});
+      await update(fresh);
+      token=fresh.access_token;
+    }
+    const api=(path:string,data:object)=>post("/api/v2/me/"+path,data,token);
+    if(b.action==="quote" || b.action==="cart"){
+      const origin=cep(row.origin),destination=cep(b.destination),box=parcel(row.packages[b.productId]);
+      const product=check(await db.from("products").select("price").eq("store_id",store_id).eq("id",b.productId).single());
+      const options={insurance_value:Number(product.price),receipt:false,own_hand:false};
+      const quotes=rates(await api("shipment/calculate",{from:{postal_code:origin},to:{postal_code:destination},package:box,options}));
+      if(b.action==="quote") return json({quotes});
+      const rate=quotes.find(q=>q.id===b.service && q.price===b.price);
+      if(!rate) return json({error:"O frete mudou. Faça outra cotação."});
+      const address=(input:any,postal_code:string)=>{
+        const {name,phone,email,document,address,number,district,city,state_abbr}=input;
+        return {name,phone,email,document,address,number,district,city,state_abbr,postal_code,country_id:"BR"};
+      };
+      const entry=await api("cart",{service:rate.id,from:address(b.from,origin),to:address(b.to,destination),
+        products:[{name:"Produto de teste",quantity:1,unitary_value:options.insurance_value}],
+        volumes:[box],options:{...options,non_commercial:true,platform:"Zappfy"}});
+      return json({id:entry.id,price:entry.price});
+    }
+    if(!/^[a-f0-9-]{36}$/i.test(b.id??"")) return json({error:"Etiqueta inválida."});
+    const orders=[b.id];
+    if(b.action==="tracking"){
+      const result=await api("shipment/tracking",{orders});
+      const item=result[b.id]??result[0];
+      return json({status:item?.status??"Pendente",tracking:item?.tracking??null});
+    }
+    if(b.action==="print"){
+      const link=new URL((await api("shipment/print",{orders,mode:"private"})).url);
+      if(link.protocol!=="https:" || !link.hostname.endsWith(".melhorenvio.com.br")) throw Error();
+      return json({url:link.href});
+    }
+    if(b.action==="checkout" || b.action==="generate"){
+      const r=await api("shipment/"+b.action,{orders});
+      if(r.error || r[b.id]?.error || r[b.id]?.status===false) throw new Failure("Confira a etiqueta no Sandbox.");
+      return json({ok:true});
+    }
+    return json({},400);
+  }catch(e){
+    const message=e instanceof Failure ? e.message : "Confira os dados e tente novamente.";
+    return req.method==="GET"?new Response(message,{headers,status:400}):json({error:message});
+  }
+});
