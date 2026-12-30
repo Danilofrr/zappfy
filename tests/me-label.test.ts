@@ -1,0 +1,42 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {labelPdf} from "../supabase/functions/melhor-envio-oficial/label.ts";
+import {employeeCan} from "../supabase/functions/melhor-envio-oficial/permissions.ts";
+
+const pdf="%PDF-1.7\nfixture\n%%EOF";
+test("somente a equipe com acesso a pedidos e fretes pode imprimir, sem liberar pagamentos",()=>{
+  assert.equal(employeeCan(["orders"],"orderPrint"),false);
+  assert.equal(employeeCan(["me_settings"],"orderPrint"),false);
+  assert.equal(employeeCan(["orders","me_orders"],"orderPrint"),true);
+  assert.equal(employeeCan(["orders","me_orders"],"orderPay"),false);
+});
+test("consulta apenas o PDF oficial da etiqueta pelo identificador do envio",async()=>{
+  const data=await labelPdf("abc","token","mail@example.org",async(url,opts)=>{
+    assert.equal(String(url),"https://melhorenvio.com.br/api/v2/me/imprimir/pdf/abc");
+    assert.equal(new Headers(opts?.headers).get("authorization"),"Bearer token");
+    assert.equal(opts?.redirect,"manual");
+    return new Response(pdf);
+  });
+  assert.equal(new TextDecoder().decode(data),pdf);
+});
+test("decodifica arquivo em base64 e valida o PDF",async()=>{
+  const bytes=await labelPdf("a","token","mail",async()=>Response.json({pdf:btoa(pdf)}));
+  assert.equal(new TextDecoder().decode(bytes),pdf);
+});
+test("não repassa credencial para o endereço do arquivo",async()=>{
+  let count=0;
+  const result=await labelPdf("a","token","mail",async(_,opts)=>{
+    if(count++===0)return Response.redirect("https://arquivos.melhorenvio.com.br/label");
+    assert.equal(new Headers(opts?.headers).has("authorization"),false);
+    return new Response(pdf);
+  });
+  assert.equal(count,2);
+  assert.equal(result.length,pdf.length);
+});
+test("recusa link externo, login HTML, arquivo incompleto e erros do provedor",async()=>{
+  for(const res of [Response.redirect("https://melhorenvio.com.br.example.org/test"),new Response("<html>login</html>"),new Response("%PDF-1.4"),new Response(null,{status:403}),new Response(null,{status:500})]){
+    let count=0;
+    await assert.rejects(labelPdf("a","token","mail",async()=>{count++;return res;}));
+    assert.equal(count,1);
+  }
+});

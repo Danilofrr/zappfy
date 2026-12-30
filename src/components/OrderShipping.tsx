@@ -2,9 +2,9 @@ import { ShippingContentEditor, ShippingDocumentFields } from "./ShippingContent
 import { summarize, type ShippingContent } from "../../supabase/functions/melhor-envio-oficial/content";
 import { TestShippingContacts, readContact } from "@/components/TestShippingContacts";
 import { ShippingDefaults } from "@/components/ShippingDefaults";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Truck } from "lucide-react";
+import { Download, Printer, Truck, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { useStore, type Order } from "@/lib/store";
 import { brl } from "@/lib/format";
@@ -57,7 +57,7 @@ export function OrderShipping({storeId,order,close}:{storeId:string;order:Order;
   const canPay=hasPermission("me_pay");
   const cache=useQueryClient();
   const [busy,setBusy]=useState(false);
-  const [link,setLink]=useState("");
+
   const [rates,setRates]=useState<Rate[]>();
   const [selected,setSelected]=useState<Rate>();
   const [error,setError]=useState("");
@@ -85,7 +85,7 @@ export function OrderShipping({storeId,order,close}:{storeId:string;order:Order;
     try{
       const r=await call(action,params);
       if(r.quotes){setBox(r.box);setRates(r.quotes);return;}
-      if(r.url){setLink(r.url);return;}
+
       cache.setQueryData(key,{...detail.data,shipment:r.shipment});
       void cache.invalidateQueries({queryKey:["live-order-shipments",storeId]});
       if(action==="orderTrack")toast.success(r.shipment.tracking?"Rastreio atualizado.":"Consulta concluída. Código ainda indisponível.");
@@ -156,12 +156,67 @@ export function OrderShipping({storeId,order,close}:{storeId:string;order:Order;
           <p className="text-xs text-muted-foreground">Abra o carrinho no Melhor Envio e selecione um ou mais fretes. Se já pagou por lá, clique em Atualizar envio.</p></>}
         </>}
         {row.stage==="generate" && <Button onClick={()=>run("orderGenerate",{shipmentId:row.shipment_id})}>Gerar etiqueta</Button>}
-        {row.stage==="print" && <Button onClick={()=>run("orderPrint")}>Consultar impressão</Button>}
-        {link && <a href={link} target="_blank" rel="noreferrer" className="underline text-primary">Abrir etiqueta ↗</a>}
+        {row.stage==="print" && row.shipment_id && <OfficialLabel key={row.shipment_id}
+          storeId={storeId} orderId={order.id} tracking={row.tracking}/>}
         {row.shipment_id && <Button variant="outline" onClick={()=>run("orderTrack")}>Consultar rastreio</Button>}
         {["creating","paying","generating"].includes(row.stage) && <p>Operação em confirmação. Confira o envio no Melhor Envio antes de repetir.</p>}
         <Button variant="ghost" onClick={()=>detail.refetch()}>Atualizar envio</Button>
       </fieldset>}
     </DialogContent>
   </Dialog>;
+}
+
+function OfficialLabel({storeId,orderId,tracking}:{storeId:string;orderId:string;tracking:string|null}){
+  const [file,setFile]=useState<Blob>();
+  const [url,setUrl]=useState("");
+  const [loading,setLoading]=useState(false);
+  const [ready,setReady]=useState(false);
+  const [error,setError]=useState("");
+  const frame=useRef<HTMLIFrameElement>(null);
+  useEffect(()=>{
+    if(!file)return;
+    const objectUrl=URL.createObjectURL(file);
+    setUrl(objectUrl);
+    return ()=>URL.revokeObjectURL(objectUrl);
+  },[file]);
+
+  async function open(){
+    if(loading)return;
+    setLoading(true);setError("");
+    try{
+      const data=await request(storeId,"orderPrint",{orderId,format:"pdf"});
+      if(!(data instanceof Blob)||await data.slice(0,5).text()!=="%PDF-")
+        throw new Error("O arquivo da etiqueta não está disponível. Tente novamente.");
+      setFile(data.slice(0,data.size,"application/pdf"));
+    }catch(e){
+      setError(e instanceof Error?e.message:"Não foi possível abrir a etiqueta.");
+    }finally{setLoading(false);}
+  }
+  function print(){
+    try{
+      const win=frame.current?.contentWindow;
+      if(!win)throw Error();
+      win.focus();
+      win.print();
+    }catch{
+      setError("Este navegador não permite imprimir aqui. Baixe o PDF e imprima pelo leitor do aparelho.");
+    }
+  }
+  return <section className="min-w-0 space-y-2" aria-label="Etiqueta oficial">
+    {!url?<Button className="w-full" type="button" disabled={loading} onClick={open}>
+      <FileText className="size-4"/>{loading?"Carregando etiqueta…":error?"Tentar abrir novamente":"Ver etiqueta"}
+    </Button>:<>
+      <div className="grid grid-cols-2 gap-2">
+        <Button type="button" disabled={!ready} onClick={print}><Printer className="size-4"/>Imprimir</Button>
+        <Button asChild variant="outline"><a download={"etiqueta-"+(tracking||orderId)+".pdf"} href={url}>
+          <Download className="size-4"/>Baixar PDF
+        </a></Button>
+      </div>
+      <iframe ref={frame} title="Etiqueta oficial de envio" src={url+"#view=FitH"} onLoad={()=>setReady(true)}
+        className="block w-full rounded-lg border bg-white h-[52dvh]"/>
+      <p className="text-xs text-muted-foreground">Se a prévia ou a impressão não abrir, use Baixar PDF.</p>
+      <Button type="button" variant="ghost" className="w-full" onClick={()=>{setUrl("");setFile(undefined);setReady(false);setError("");}}>Fechar etiqueta</Button>
+    </>}
+    {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
+  </section>;
 }

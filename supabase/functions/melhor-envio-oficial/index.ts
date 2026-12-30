@@ -1,3 +1,4 @@
+import {labelPdf,LabelError} from "./label.ts";
 import {cartDocument, ContentError, summarize} from "./content.ts";
 import {employeeCan} from "./permissions.ts";
 import {pack,packageKey,verifiedEvent} from "./packing.ts";
@@ -224,6 +225,16 @@ async function orderAction(b:any,row:any,token:string,api:(path:string,data:obje
     if(!current?.shipment_id)throw new Failure("Ainda não há uma etiqueta para este pedido.");
     if(action==="orderPrint"){
       if(current.stage!=="print")throw new Failure("Aguarde a geração da etiqueta.");
+      if(b.format==="pdf"){
+        try{
+          const bytes=await labelPdf(current.shipment_id,token,contact);
+          // Supabase Functions clients decode octet-stream responses as a Blob.
+          return new Response(bytes,{headers:{...headers,"Content-Type":"application/octet-stream",
+            "Content-Disposition":"attachment; filename=etiqueta.pdf","X-Content-Type-Options":"nosniff"}});
+        }catch(error){
+          throw new Failure(error instanceof LabelError?error.message:"Não foi possível carregar o PDF. Tente novamente.");
+        }
+      }
       return printLink(api,current.shipment_id);
     }
     const result=await lookupTracking(current.shipment_id,token);
@@ -403,7 +414,8 @@ Deno.serve(async req=>{
     const api=(path:string,data:object)=>post("/api/v2/me/"+path,data,token);
     if(typeof b.action==="string" && b.action.startsWith("order")){
       if(!b.orderId)return json({error:"Escolha um pedido."});
-      return json(await orderAction(b,row,token,api));
+      const result=await orderAction(b,row,token,api);
+      return result instanceof Response?result:json(result);
     }
     if(b.action==="quote"){
       const origin=cep(row.origin),destination=cep(b.destination),box=parcel(row.packages[b.productId]??row.packages["$default"]);
