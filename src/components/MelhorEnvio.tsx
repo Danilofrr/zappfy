@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription } from "@/components/ui/dialog";
+import { CheckoutView } from "@/components/CheckoutView";
+import { useCallback, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Truck } from "lucide-react";
 import { toast } from "sonner";
@@ -24,6 +26,12 @@ export function MelhorEnvio(){
 
 function Panel({storeId}:{storeId:string}){
   const {state}=useStore();
+  const [preview,setPreview]=useState(false);
+  const previewQuote=useCallback(async(items:{productId:string;qty:number}[],destination:string)=>{
+    const {data,error}=await supabase.functions.invoke("melhor-envio",{body:{action:"checkoutPreview",storeId,items,destination}});
+    if(error||!data?.quotes)throw Error(data?.error||"Não foi possível cotar o frete.");
+    return (data.quotes as Rate[]).map(r=>({id:"me-test-"+r.id,price:r.price,label:r.label+(r.days==null?"":" · "+r.days+" dia(s) úteis")+" · Teste"}));
+  },[storeId]);
   const [dirty,setDirty]=useState(false);
   const [busy,setBusy]=useState(false);
   const [productId,selectProduct]=useState("");
@@ -172,6 +180,24 @@ function Panel({storeId}:{storeId:string}){
       </fieldset>
     </section>
     <aside className="border rounded-2xl p-5 bg-card text-sm space-y-3">
+      {info.connected && <div className="space-y-3 border-b pb-4">
+        <h3 className="font-semibold">Envios por pedido</h3>
+        <p>Em Pedidos e vendas, abra o caminhão verde para testar o frete de um pedido. O filtro Melhor Envio reúne as simulações salvas.</p>
+        {state.settings.businessSegment!=="delivery" && <Button variant="outline" className="w-full" onClick={()=>setPreview(true)}>Testar frete no checkout</Button>}
+        <details><summary className="cursor-pointer">Atualização automática de rastreio</summary>
+          <p className="my-2">Na Área Dev do Sandbox, cadastre um webhook para os eventos de etiquetas da Zappfy usando esta URL.</p>
+          <code className="break-all select-all">{info.callback}/webhook</code>
+        </details>
+      </div>}
+      {preview && state.settings.businessSegment!=="delivery" && <Dialog open onOpenChange={setPreview}>
+        <DialogContent className="sm:max-w-4xl max-h-[92dvh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Prévia do checkout · Sandbox</DialogTitle>
+            <DialogDescription>Use um CEP de teste. O frete é estimado em um único pacote. A simulação não cria pedidos nem envia mensagens.</DialogDescription>
+          </DialogHeader>
+          <CheckoutView products={state.products} settings={state.settings} sandboxQuote={previewQuote}/>
+        </DialogContent>
+      </Dialog>}
       <h3 className="font-semibold">Como conectar</h3>
       <p>1. Entre na conta de teste da loja e autorize a Zappfy.</p>
       <p>2. Volte a Integrações → Melhor Envio e atualize a conexão.</p>

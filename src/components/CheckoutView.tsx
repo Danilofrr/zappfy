@@ -26,6 +26,7 @@ export type CheckoutViewProps = {
   onSubmit?: (order: Omit<Order, "id">) => void | Promise<void>;
   /** Show "Voltar ao painel" link (owner preview). Defaults to false. */
   showBackToPanel?: boolean;
+  sandboxQuote?: (items:{productId:string;qty:number}[],cep:string)=>Promise<ShippingOption[]>;
 };
 
 export function CheckoutView(props: CheckoutViewProps) {
@@ -33,7 +34,7 @@ export function CheckoutView(props: CheckoutViewProps) {
   return <TraditionalCheckout {...props} />;
 }
 
-function TraditionalCheckout({ products, settings, onSubmit, showBackToPanel = false }: CheckoutViewProps) {
+function TraditionalCheckout({ products, settings, sandboxQuote, onSubmit, showBackToPanel = false }: CheckoutViewProps) {
   const delivery=settings.businessSegment==="delivery";
   const availableProducts = useMemo(() => products.filter(hasAvailableStock), [products]);
   const config=readDeliveryConfig(settings.deliveryConfig);
@@ -45,7 +46,7 @@ function TraditionalCheckout({ products, settings, onSubmit, showBackToPanel = f
     !delivery && availableProducts[0] ? [{ productId: availableProducts[0].id, qty: 1 }] : []
   );
   const [form, setForm] = useState({
-    customer: "", phone: "", cpf: "", email: "", cep: "", address: "", reference: "", district: "", city: "", payment: "pix" as PaymentMethod, notes: "",
+    customer: sandboxQuote?"Cliente de teste":"", phone: sandboxQuote?"00000000000":"", cpf: "", email: "", cep: "", address: "", reference: "", district: "", city: "", payment: "pix" as PaymentMethod, notes: "",
   });
   const [done, setDone] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -54,7 +55,23 @@ function TraditionalCheckout({ products, settings, onSubmit, showBackToPanel = f
   const [addressReady, setAddressReady] = useState(false);
   const [shippingId, setShippingId] = useState<string>("");
   const zone=delivery?zoneForAddress(config.zones,form.city,form.district):undefined;
-  const shippingOptions:ShippingOption[]=!delivery?settings.shippingOptions:isPickup?[{id:"pickup",label:"Retirada na loja",price:0}]:config.zones.length?(zone?[{id:"zone",label:"Entrega · "+zone.district,price:zone.fee}]:[]):localShipping;
+  const [preview,setPreview]=useState<{key:string;rates:ShippingOption[];message:string}>();
+  const previewKey=sandboxQuote?JSON.stringify([cart,form.cep]):"";
+  useEffect(()=>{
+    if(!sandboxQuote || !cart.length || form.cep.replace(/\D/g,"").length!==8)return;
+    let active=true;
+    const timer=setTimeout(async()=>{
+      try{
+        const rates=await sandboxQuote(cart,form.cep);
+        if(active)setPreview({key:previewKey,rates,message:rates.length?"Fretes de teste para um volume":"Sem opções para este CEP."});
+      }catch(e){
+        if(active)setPreview({key:previewKey,rates:[],message:e instanceof Error?e.message:"Frete indisponível."});
+      }
+    },400);
+    return ()=>{active=false;clearTimeout(timer);};
+  },[sandboxQuote,cart,form.cep,previewKey]);
+  const simulated=sandboxQuote&&preview?.key===previewKey?preview:undefined;
+  const shippingOptions:ShippingOption[]=!delivery?(sandboxQuote?[...settings.shippingOptions,...(simulated?.rates??[])]:settings.shippingOptions):isPickup?[{id:"pickup",label:"Retirada na loja",price:0}]:config.zones.length?(zone?[{id:"zone",label:"Entrega · "+zone.district,price:zone.fee}]:[]):localShipping;
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [cardBrand, setCardBrand] = useState<string>("VISA");
   const [cardInstallments, setCardInstallments] = useState<number>(1);
@@ -155,6 +172,7 @@ function TraditionalCheckout({ products, settings, onSubmit, showBackToPanel = f
   const themeClass = isLight ? "light" : "dark";
 
   async function submit() {
+    if(sandboxQuote){toast.info("Simulação concluída. Nenhum pedido foi criado.");return;}
     if(isClosed){toast.error("Loja fechada no momento");return;}
     // Validações campo-a-campo (mensagens específicas)
     if (!form.customer?.trim()) { toast.error("Nome do cliente não preenchido"); return; }
@@ -535,6 +553,7 @@ function TraditionalCheckout({ products, settings, onSubmit, showBackToPanel = f
                     placeholder="00000-000"
                     inputMode="numeric"
                   />
+                  {sandboxQuote && form.cep.replace(/\D/g,"").length===8 && <p role="status" className="text-xs mt-2">{simulated?.message||"Consultando o Melhor Envio…"}</p>}
                   {cepLoading && <p className="text-[11px] opacity-60 mt-1">Consultando CEP...</p>}
                 </Field>
                 {(addressReady||delivery) && (
@@ -683,7 +702,7 @@ function TraditionalCheckout({ products, settings, onSubmit, showBackToPanel = f
                     className="font-semibold"
                     style={{ backgroundColor: buttonColor, color: stepBtnText, boxShadow: `0 0 20px ${buttonColor}99` }}
                   >
-                    {submitting ? "Enviando..." : (delivery?"Confirmar pedido":(settings.checkoutButtonLabel || settings.checkoutStep3ButtonLabel || "Enviar pedido pelo WhatsApp"))}
+                    {sandboxQuote?"Concluir simulação":submitting ? "Enviando..." : (delivery?"Confirmar pedido":(settings.checkoutButtonLabel || settings.checkoutStep3ButtonLabel || "Enviar pedido pelo WhatsApp"))}
                   </Button>
                 </div>
               </div>

@@ -1,3 +1,4 @@
+import {pack,verifiedEvent} from "./packing.ts";
 import {createClient} from "npm:@supabase/supabase-js@2";
 import {cep,parcel,rates} from "./freight.ts";
 
@@ -26,6 +27,7 @@ function configurationError(id:string,secret:string,email:string){
 const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, x-client-info, content-type","Cache-Control":"no-store","Referrer-Policy":"no-referrer"};
 const table=()=>db.from("me_sandbox");
 class Failure extends Error {}
+class Rejected extends Failure {}
 
 function cartAddress(input:Record<string,unknown>,postal_code:string,role:string){
   const field=(key:string)=>String(input?.[key]??"").trim();
@@ -80,7 +82,8 @@ async function post(path:string,body:object,token?:string){
     if(reason==="invalid_grant")
       throw new Failure("Autorização inválida ou expirada. Volte à Zappfy e conecte novamente, sem recarregar esta página.");
   }
-  if(res.status===422 && path!=="/oauth/token") throw new Failure(invalidFields(await res.json().catch(()=>null)));
+  if(res.status===422 && path!=="/oauth/token") throw new Rejected(invalidFields(await res.json().catch(()=>null)));
+  if(res.status>=400 && res.status<500 && res.status!==408) throw new Rejected("O Sandbox recusou a operação ("+res.status+"). Confira os dados do envio.");
   if(!res.ok) throw new Failure("Melhor Envio retornou "+res.status+". Confira os dados e a autorização.");
   return res.json();
 }
@@ -149,10 +152,111 @@ async function lookupTracking(id:string,token:string){
   return {...result,status:result.tracking?result.status:result.status+" · Código ainda indisponível na API. Consulte a etiqueta de teste."};
 }
 
+const shipments=()=>db.from("me_order_sandbox");
+const orderFields="order_id,shipment_id,stage,service,price,tracking,shipment_status,updated_at";
+const eventNames:Record<string,string>={
+  created:"No carrinho", pending:"Pendente", released:"Liberado para postagem", generated:"Etiqueta gerada",
+  received:"Recebido no ponto",posted:"Postado",delivered:"Entregue",cancelled:"Cancelado",
+  undelivered:"Não entregue",paused:"Pausado",suspended:"Suspenso"
+};
+async function notify(req:Request){
+  const payload=await verifiedEvent(await req.text(),req.headers.get("x-me-signature")??"",client_secret);
+  if(!payload)return new Response(null,{status:401});
+  const {data,event}=payload;
+  const type=String(event).split(".")[1];
+  if(event!=="order."+type || !Object.hasOwn(eventNames,type) || !data?.id)return new Response(null,{status:204});
+  const time=Date.parse(data.updated_at??payload.created_at);
+  const stamp=new Date(Number.isFinite(time)?time:Date.now()).toISOString();
+  const tracking=carrierCode(data);
+  const patch={shipment_status:eventNames[type],updated_at:new Date().toISOString(),event_at:stamp,
+    ...(tracking?{tracking}:{}),...(type==="cancelled"?{stage:"cancelled"}:{})};
+  const {error}=await shipments().update(patch).eq("shipment_id",data.id)
+    .neq("stage","cancelled").or("event_at.is.null,event_at.lte."+stamp);
+  return new Response(null,{status:error?500:204});
+}
+
+async function orderAction(b:any,row:any,token:string,api:(path:string,data:object)=>Promise<any>){
+  const {store_id,owner_id}=row;
+  const order_id=b.orderId;
+  const scope=(query:any)=>query.eq("store_id",store_id).eq("owner_id",owner_id).eq("order_id",order_id);
+  const get=async()=>check(await scope(shipments().select(orderFields)).maybeSingle());
+  const order=check(await db.from("orders").select("items,status").eq("store_id",store_id).eq("id",order_id).single());
+  const current=await get();
+  const action=b.action;
+  if(action==="orderRead"){
+    let box;
+    try{box=pack(order.items,row.packages).box;}catch{ /* Allow manual measurements */ }
+    return {shipment:current,origin:row.origin,box};
+  }
+  if(action==="orderTrack"||action==="orderPrint"){
+    if(!current?.shipment_id)throw new Failure("Ainda não há uma etiqueta para este pedido.");
+    if(action==="orderPrint"){
+      if(current.stage!=="print")throw new Failure("Aguarde a geração da etiqueta.");
+      return printLink(api,current.shipment_id);
+    }
+    const result=await lookupTracking(current.shipment_id,token);
+    const code=result.tracking??current.tracking;
+    const status=result.status.split(" · ")[0];
+    const advanced=["Postado","Entregue","Não entregue","Cancelado","Suspenso","Pausado"].includes(current.shipment_status);
+    const patch={updated_at:new Date().toISOString(),...(code?{tracking:code}:{}),
+      ...(!advanced || status==="Entregue" && current.stage!=="cancelled"?{shipment_status:status}:{})};
+    check(await scope(shipments().update(patch)).eq("updated_at",current.updated_at));
+    return {shipment:await get()};
+  }
+  if(["cancelado","entregue"].includes(order.status)) throw new Failure("O pedido já foi encerrado.");
+  if(action==="orderQuote"||action==="orderCart"){
+    if(current)throw new Failure("Esse pedido já tem um envio. Reabra para consultar.");
+    const {box,products,value}=pack(order.items,row.packages,b.box);
+    const origin=cep(row.origin),destination=cep(b.destination);
+    const options={insurance_value:value,receipt:false,own_hand:false};
+    const quotes=rates(await api("shipment/calculate",{from:{postal_code:origin},to:{postal_code:destination},package:box,options}));
+    if(action==="orderQuote")return {quotes,box,value};
+    const rate=quotes.find(x=>x.id===b.service && x.price===b.price);
+    if(!rate)throw new Failure("O valor mudou. Calcule o frete novamente.");
+    const from=cartAddress(b.from,origin,"remetente");
+    const to=cartAddress(b.to,destination,"destinatário");
+    const lock=await shipments().insert({store_id,owner_id,order_id,stage:"creating",service:rate.label,price:rate.price});
+    if(lock.error)throw new Failure("Não foi possível reservar o pedido. Confira se já existe um envio.");
+    let entry;
+    try{
+      entry=await api("cart",{service:rate.id,from,to,products,volumes:[box],options:{...options,non_commercial:true,platform:"Zappfy"}});
+    }catch(e){
+      if(e instanceof Rejected)await scope(shipments().delete()).eq("stage","creating");
+      throw e;
+    }
+    if(!entry?.id)throw new Failure("Confira o carrinho do Sandbox antes de repetir.");
+    return {shipment:check(await scope(shipments().update({stage:"checkout",shipment_id:entry.id,price:entry.price??rate.price,
+      updated_at:new Date().toISOString()})).eq("stage","creating").select(orderFields).single())};
+  }
+  if(!current?.shipment_id || !["checkout","generate"].includes(current.stage) ||
+    action!==(current.stage==="checkout"?"orderPay":"orderGenerate") || b.shipmentId!==current.shipment_id)
+    throw new Failure("Etapa já processada ou indisponível. Reabra o envio.");
+  const paying=current.stage==="checkout",lock=paying?"paying":"generating";
+  const move=async(stage:string,next:string)=>check(await scope(shipments().update({stage:next,updated_at:new Date().toISOString()}))
+    .eq("shipment_id",current.shipment_id).eq("stage",stage).select(orderFields).single());
+  await move(current.stage,lock);
+  try{
+    const result=await api("shipment/"+current.stage,{orders:[current.shipment_id]});
+    if(result.error || result[current.shipment_id]?.error || result[current.shipment_id]?.status===false)
+      throw new Rejected("O Sandbox recusou a operação. Confira a etiqueta.");
+  }catch(e){
+    if(e instanceof Rejected)await move(lock,current.stage);
+    throw e;
+  }
+  return {shipment:await move(lock,paying?"generate":"print")};
+}
+
+async function printLink(api:(path:string,data:object)=>Promise<any>,id:string){
+  const link=new URL((await api("shipment/print",{orders:[id],mode:"private"})).url);
+  if(link.protocol!=="https:" || !link.hostname.endsWith(".melhorenvio.com.br"))throw new Failure("Link de impressão indisponível.");
+  return {url:link.href};
+}
+
 Deno.serve(async req=>{
   if(req.method==="OPTIONS") return new Response(null,{headers});
   const json=(data:unknown,status=200)=>Response.json(data,{headers,status});
   try{
+    if(new URL(req.url).pathname.endsWith("/webhook"))return req.method==="POST"?await notify(req):new Response(null,{status:405});
     if(req.method==="GET") return new Response(await authorize(new URL(req.url)),{headers});
     if(req.method!=="POST") return json({},405);
     const jwt=req.headers.get("Authorization")?.replace(/^Bearer /i,"");
@@ -184,6 +288,12 @@ Deno.serve(async req=>{
       const scope="shipping-calculate cart-write cart-read shipping-checkout shipping-generate shipping-print shipping-tracking orders-read";
       return json({url:host+"/oauth/authorize?"+new URLSearchParams({client_id,redirect_uri:callback,response_type:"code",state:nonce,scope})});
     }
+    if(b.action==="orderList"){
+      if(!row?.refresh_token)return json({disconnected:true,shipments:[]});
+      const offset=Number.isSafeInteger(b.offset)&&b.offset>=0?b.offset:0;
+      return json({shipments:check(await shipments().select(orderFields).eq("store_id",store_id).eq("owner_id",owner_id)
+        .order("order_id").range(offset,offset+499))});
+    }
     if(!row?.refresh_token) return json({error:"Conecte uma conta de teste."});
     if(b.action==="save"){
       const product=check(await db.from("products").select("id").eq("store_id",store_id).eq("id",b.productId).single());
@@ -197,6 +307,19 @@ Deno.serve(async req=>{
       token=fresh.access_token;
     }
     const api=(path:string,data:object)=>post("/api/v2/me/"+path,data,token);
+    if(b.action==="checkoutPreview"){
+      if(!Array.isArray(b.items)||!b.items.length||b.items.length>100)return json({error:"Confira o carrinho."});
+      const prices=check(await db.from("products").select("id,price").eq("store_id",store_id).in("id",b.items.map((i:any)=>i.productId)));
+      const lines=b.items.map((i:any)=>({productId:i.productId,qty:i.qty,price:prices.find((p:any)=>p.id===i.productId)?.price}));
+      const {box,value}=pack(lines,row.packages);
+      const quotes=rates(await api("shipment/calculate",{from:{postal_code:cep(row.origin)},to:{postal_code:cep(b.destination)},package:box,
+        options:{insurance_value:value,receipt:false,own_hand:false}}));
+      return json({quotes});
+    }
+    if(typeof b.action==="string" && b.action.startsWith("order")){
+      if(!b.orderId)return json({error:"Escolha um pedido."});
+      return json(await orderAction(b,row,token,api));
+    }
     if(b.action==="quote" || b.action==="cart"){
       const origin=cep(row.origin),destination=cep(b.destination),box=parcel(row.packages[b.productId]);
       const from=b.action==="cart"?cartAddress(b.from,origin,"remetente"):undefined;
@@ -213,6 +336,8 @@ Deno.serve(async req=>{
       return json({id:entry.id,price:entry.price});
     }
     if(!/^[a-f0-9-]{36}$/i.test(b.id??"")) return json({error:"Etiqueta inválida."});
+    if(["checkout","generate"].includes(b.action) && check(await shipments().select("order_id").eq("shipment_id",b.id).maybeSingle()))
+      return json({error:"Continue este envio pela aba Pedidos."});
     const orders=[b.id];
     if(b.action==="tracking"){
       return json(await lookupTracking(b.id,token));
@@ -229,7 +354,7 @@ Deno.serve(async req=>{
     }
     return json({},400);
   }catch(e){
-    const message=e instanceof Failure ? e.message : "Confira os dados e tente novamente.";
+    const message=e instanceof Error && /^(Confira os itens|Quantidade ou preço|Salve as medidas|Confira o valor|Informe medidas|Informe um CEP)/.test(e.message) ? e.message : e instanceof Failure ? e.message : "Confira os dados e tente novamente.";
     return req.method==="GET"?new Response(message,{headers,status:400}):json({error:message});
   }
 });

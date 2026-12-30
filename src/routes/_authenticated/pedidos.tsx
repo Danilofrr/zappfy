@@ -1,3 +1,4 @@
+import { OrderShipping, useOrderShipments } from "@/components/OrderShipping";
 import { createFileRoute } from "@tanstack/react-router";
 import { AppShell } from "@/components/AppShell";
 import {
@@ -189,6 +190,20 @@ const emptyOrderCouriers: { id: string; name: string; active: boolean }[] = [];
 function PedidosPage() {
   const { state, loading, addOrder, updateOrder, updateOrderStatus, deleteOrder, hasPermission, access } = useStore();
   const { activeStoreId } = useActiveStore();
+  const [freight,setFreight]=useState<{store:string;order:Order}|null>(null);
+  const [shippingOnly,setShippingOnly]=useState(false);
+  const showShipping=access?.isOwner===true && state.settings.businessSegment!=="delivery";
+  const shipmentQuery=useOrderShipments(activeStoreId,showShipping);
+  const shipments=showShipping?shipmentQuery.data:undefined;
+  useEffect(()=>{setFreight(null);setShippingOnly(false);},[activeStoreId]);
+  function shipmentBadge(order:Order){
+    const item=shipments?.get(order.id);
+    if(!item)return null;
+    return <button type="button" className="block text-left truncate max-w-full text-primary text-xs font-medium"
+      onClick={()=>activeStoreId && setFreight({store:activeStoreId,order})}>
+      Teste · {item.tracking||item.shipment_status||item.service}
+    </button>;
+  }
   const canViewFinancial = hasPermission("finance");
   const isEmployeeMode = access?.isOwner === false;
   const publicBaseUrl = usePublicBaseUrl();
@@ -772,7 +787,7 @@ function PedidosPage() {
     }
   }, [dateRange, customFrom, customTo]);
 
-  const filtered = useMemo(() => {
+  const matchingOrders = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
     const qDigits = q.replace(/\D/g, "");
     return state.orders.filter((o) => {
@@ -807,11 +822,13 @@ function PedidosPage() {
       return true;
     });
   }, [state.orders, filter, courierFilter, assignmentByOrder, dateBounds, debouncedSearch]);
+  const shippingMatches=useMemo(()=>matchingOrders.filter(o=>shipments?.has(o.id)),[matchingOrders,shipments]);
+  const filtered=showShipping && shippingOnly ? shippingMatches : matchingOrders;
 
   // Renderiza a lista em blocos para não montar centenas de linhas de uma vez
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
-  }, [filter, dateBounds, debouncedSearch]);
+  }, [filter, shippingOnly, dateBounds, debouncedSearch]);
 
   const visibleOrders = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount]);
   const hasMore = filtered.length > visibleOrders.length;
@@ -917,9 +934,12 @@ function PedidosPage() {
 
       {/* Status filters */}
       <div className="flex flex-wrap gap-2 mb-5">
-        <Chip active={filter === "all"} onClick={() => setFilter("all")}>
+        <Chip active={filter === "all" && !shippingOnly} onClick={() => {setFilter("all");setShippingOnly(false);}}>
           Todos
         </Chip>
+        {showShipping && <Chip active={shippingOnly} onClick={()=>setShippingOnly(!shippingOnly)}>
+          <Truck className="inline size-3.5 mr-1"/>Melhor Envio {shipmentQuery.isLoading?"…":shipmentQuery.isError?"!":shippingMatches.length}
+        </Chip>}
         {statusList.map((s) => (
           <Chip key={s.value} active={filter === s.value} onClick={() => setFilter(s.value)}>
             {s.label}
@@ -927,6 +947,7 @@ function PedidosPage() {
         ))}
       </div>
 
+      {shippingOnly && shipmentQuery.isError && <button className="text-sm mb-3 text-destructive" onClick={()=>shipmentQuery.refetch()}>Não foi possível carregar envios. Tentar novamente</button>}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Select value={courierFilter} onValueChange={setCourierFilter}>
           <SelectTrigger className="w-[210px]">
@@ -1057,6 +1078,11 @@ function PedidosPage() {
 
           return (
             <div className={`flex items-center flex-wrap ${compact ? "gap-1.5" : "justify-end gap-1"}`}>
+              {showShipping && activeStoreId && (shipments?.has(o.id)||!["cancelado","entregue"].includes(o.status)) &&
+                <button type="button" title="Melhor Envio · Teste" aria-label="Melhor Envio · Teste"
+                  onClick={()=>setFreight({store:activeStoreId,order:o})} className={ownerActionButtonClass}>
+                  <Truck className="h-4 w-4 text-primary"/>
+                </button>}
               <button onClick={() => setEditing(o)} title="Editar pedido" className={ownerActionButtonClass}>
                 <Pencil className="h-4 w-4" />
               </button>
@@ -1143,6 +1169,7 @@ function PedidosPage() {
                     key={o.id}
                     className={`rounded-2xl border bg-card p-4 shadow-elegant transition-colors ${isEmployeeMode ? "border-border/80 hover:border-primary/25" : "border-border"}`}
                   >
+                    {shipmentBadge(o)}
                     <div className="mb-2 flex items-center gap-2">
                       <Checkbox
                         checked={selected.has(o.id)}
@@ -1312,6 +1339,7 @@ function PedidosPage() {
                           </td>
                           <td className="px-2 py-3">
                             <div className="font-medium truncate">{o.customer}</div>
+                            {shipmentBadge(o)}
                             <div className="text-xs text-muted-foreground truncate">{o.phone}</div>
                           </td>
                           <td className="px-2 py-3">
@@ -1415,6 +1443,8 @@ function PedidosPage() {
         <ExternalLink className="h-3.5 w-3.5" /> Abrir página de checkout pública
       </a>
 
+      {showShipping && freight && freight.store===activeStoreId && <OrderShipping key={freight.order.id}
+        order={freight.order} storeId={freight.store} close={()=>setFreight(null)}/>}
       <EditOrderDialog
         order={editing}
         onClose={() => setEditing(null)}
