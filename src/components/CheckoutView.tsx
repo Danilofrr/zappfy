@@ -46,7 +46,7 @@ function TraditionalCheckout({ products, settings, sandboxQuote, onSubmit, showB
     !delivery && availableProducts[0] ? [{ productId: availableProducts[0].id, qty: 1 }] : []
   );
   const [form, setForm] = useState({
-    customer: sandboxQuote?"Cliente de teste":"", phone: sandboxQuote?"00000000000":"", cpf: "", email: "", cep: "", address: "", reference: "", district: "", city: "", payment: "pix" as PaymentMethod, notes: "",
+    customer: "", phone: "", cpf: "", email: "", cep: "", address: "", reference: "", district: "", city: "", payment: "pix" as PaymentMethod, notes: "",
   });
   const [done, setDone] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -63,7 +63,7 @@ function TraditionalCheckout({ products, settings, sandboxQuote, onSubmit, showB
     const timer=setTimeout(async()=>{
       try{
         const rates=await sandboxQuote(cart,form.cep);
-        if(active)setPreview({key:previewKey,rates,message:rates.length?"Fretes de teste para um volume":"Sem opções para este CEP."});
+        if(active)setPreview({key:previewKey,rates,message:rates.length?"Cotação para um volume":"Sem opções para este CEP."});
       }catch(e){
         if(active)setPreview({key:previewKey,rates:[],message:e instanceof Error?e.message:"Frete indisponível."});
       }
@@ -495,7 +495,7 @@ function TraditionalCheckout({ products, settings, sandboxQuote, onSubmit, showB
               n={1} title={settings.checkoutStep1Title || "Dados pessoais"}
               state={step === 1 ? "active" : step > 1 ? "done" : "locked"}
               neonColor={neonColor} cardStyle={cardStyle}
-              summary={step > 1 ? `${form.customer} · ${form.phone}` : undefined}
+              summary={step > 1 ? sandboxQuote ? "Simulação de frete" : `${form.customer} · ${form.phone}` : undefined}
               onEdit={() => setStep(1)}
             >
               <div className="grid gap-4">
@@ -515,7 +515,7 @@ function TraditionalCheckout({ products, settings, sandboxQuote, onSubmit, showB
                       if (cart.length === 0) return toast.error("Selecione um produto");
                        const stockError = validateCartStock(cart, availableProducts);
                        if (stockError) return toast.error(stockError);
-                      if (!form.customer || !form.phone) return toast.error("Preencha nome e telefone");
+                      if (!sandboxQuote && (!form.customer || !form.phone)) return toast.error("Preencha nome e telefone");
                       setStep(2);
                     }}
                     style={{ backgroundColor: stepBtnBg, color: stepBtnText }}
