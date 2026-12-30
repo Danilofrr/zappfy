@@ -31,7 +31,19 @@ function Panel({storeId}:{storeId:string}){
   const [rates,setRates]=useState<Rate[]>();
   const [selected,selectRate]=useState<Rate>();
   const [label,setLabel]=useState<Label>();
-  const [tracking,setTracking]=useState("");
+  const [tracking,setTracking]=useState<{status:string;code:string;time:string}>();
+  const [checking,setChecking]=useState(false);
+  const [lookupId,setLookupId]=useState("");
+  function consult(id:string){
+    run(async()=>{
+      setChecking(true);
+      try{
+        const r=await call("tracking",{id:id.trim()});
+        setTracking({status:r.status,code:r.tracking || "",time:new Date().toLocaleTimeString("pt-BR")});
+      }catch(e){setTracking(undefined);throw e;}
+      finally{setChecking(false);}
+    });
+  }
   const [link,setLink]=useState("");
   async function call(action:string,values:object={}){
     const {data,error}=await supabase.functions.invoke("melhor-envio",{body:{action,storeId,...values}});
@@ -47,7 +59,7 @@ function Panel({storeId}:{storeId:string}){
     finally{setBusy(false);}
   }
   function clear(){
-    selectRate(undefined);setRates(undefined);setLabel(undefined);setTracking("");setLink("");
+    selectRate(undefined);setRates(undefined);setLabel(undefined);setTracking(undefined);setLookupId("");setLink("");
   }
   const box=info?.packages[productId];
   if(!info) return <div className="p-5 border rounded-xl">{status.error?.message || "Consultando a loja…"}
@@ -112,7 +124,7 @@ function Panel({storeId}:{storeId:string}){
             run(async()=>{
               const r=await call("cart",{productId,destination,service:selected.id,price:selected.price,from:read("from"),to:read("to")});
               if(!r.id)throw Error("Confira o carrinho no Sandbox.");
-              setLabel({id:r.id,price:r.price,stage:"checkout"});
+              setTracking(undefined);setLabel({id:r.id,price:r.price,stage:"checkout"});
             });
           }}>
             {["from","to"].map(prefix=><fieldset key={prefix} className="grid sm:grid-cols-2 gap-2">
@@ -129,14 +141,33 @@ function Panel({storeId}:{storeId:string}){
                 if(label.stage==="print")setLink(r.url);
                 else setLabel({...label,stage:label.stage==="checkout"?"generate":"print"});
               })}>{{checkout:"Pagar com saldo de teste",generate:"Gerar etiqueta de teste",print:"Consultar impressão"}[label.stage]}</Button>
-              <Button variant="outline" onClick={()=>run(async()=>{
-                const r=await call("tracking",{id:label.id});setTracking([r.status,r.tracking].filter(Boolean).join(" · "));
-              })}>Consultar rastreio</Button>
+              <Button variant="outline" onClick={()=>consult(label.id)}>{checking?"Consultando…":"Consultar rastreio"}</Button>
             </div>
             {label.stage==="print" && !link && <p>A geração pode levar alguns instantes. Aguarde antes de consultar.</p>}
             {link && <a className="text-primary underline" href={link} target="_blank" rel="noreferrer">Abrir etiqueta de teste</a>}
-            {tracking && <p>{tracking}</p>}
           </div>}
+          {!label && <details>
+            <summary className="text-sm cursor-pointer">Consultar envio de teste anterior</summary>
+            <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();consult(lookupId);}}>
+              <label className="text-sm flex-1">ID do envio no Melhor Envio
+                <Input required minLength={36} maxLength={36} value={lookupId} onChange={e=>{setLookupId(e.target.value);setTracking(undefined);}}/>
+              </label>
+              <Button variant="outline" type="submit">Consultar rastreio</Button>
+            </form>
+          </details>}
+          <div role="status" aria-live="polite">
+            {checking ? "Consultando rastreio…" : tracking && <div className="rounded-xl border border-primary/30 bg-primary/5 p-4 space-y-2">
+              <p className="text-xs text-muted-foreground">Rastreio de teste · Consulta às {tracking.time}</p>
+              <p className="font-semibold">{tracking.status}</p>
+              {tracking.code && <div className="flex flex-wrap items-center gap-3">
+                <code className="select-all break-all text-lg">{tracking.code}</code>
+                <Button variant="outline" size="sm" type="button" onClick={async()=>{
+                  try{await navigator.clipboard.writeText(tracking.code);toast.success("Código copiado.");}
+                  catch{toast.error("Selecione o código e copie manualmente.");}
+                }}>Copiar código</Button>
+              </div>}
+            </div>}
+          </div>
         </>}
       </fieldset>
     </section>
