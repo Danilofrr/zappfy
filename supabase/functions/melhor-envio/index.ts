@@ -7,13 +7,22 @@ const db=createClient(url,env("SUPABASE_SERVICE_ROLE_KEY"),{auth:{persistSession
 const host="https://sandbox.melhorenvio.com.br";
 const callback=url+"/functions/v1/melhor-envio";
 function setting(key:string){
-  const value=env(key).trim();
+  const value=env(key).replace(/[\u200b-\u200f\ufeff]/g,"").trim();
   return value.replace(/^(['"])(.*)\1$/, "$2").trim();
 }
 const client_id=setting("ME_SANDBOX_CLIENT_ID");
 const client_secret=setting("ME_SANDBOX_CLIENT_SECRET");
 const contact=setting("ME_CONTACT_EMAIL");
 const ready=Boolean(client_id && client_secret && contact);
+function configurationError(id:string,secret:string,email:string){
+  if([id,secret,email].every(value=>/\s/.test(value)))
+    return "Os 3 campos contêm espaços. No Supabase, substitua os textos de exemplo pelo número do aplicativo, pela chave do mesmo aplicativo e pelo seu e-mail.";
+  const invalid:string[]=[];
+  if(!/^\d+$/.test(id) || Number(id)<1 || Number(id)>2147483647) invalid.push("Client ID (só números)");
+  if(!secret || /\s/.test(secret)) invalid.push("Secret (chave sem espaços)");
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) invalid.push("e-mail de contato");
+  return invalid.length ? "Corrija no Supabase: "+invalid.join(", ")+". Cole apenas os valores, sem os nomes dos campos." : "";
+}
 const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, x-client-info, content-type","Cache-Control":"no-store","Referrer-Policy":"no-referrer"};
 const table=()=>db.from("me_sandbox");
 class Failure extends Error {}
@@ -79,8 +88,8 @@ Deno.serve(async req=>{
     }
     if(!ready) return json({error:"Configure as credenciais de teste no Supabase."});
     if(b.action==="connect"){
-      if(!/^\d+$/.test(client_id) || Number(client_id)<1 || Number(client_id)>2147483647 || /\s/.test(client_secret))
-        return json({error:"Confira o ID numérico e o Secret sem espaços no Supabase."});
+      const error=configurationError(client_id,client_secret,contact);
+      if(error) return json({error});
       const nonce=crypto.randomUUID();
       const patch={nonce,valid_until:new Date(Date.now()+600000).toISOString()};
       if(row) await update(patch);
