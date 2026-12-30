@@ -97,19 +97,40 @@ export function SenderSettings({storeId,origin}:{storeId:string;origin?:string})
   </details>;
 }
 
+function sameDocument(a:string,b:string){
+  const digits=a.replace(/\D/g,"");
+  return digits.length===11&&digits===b.replace(/\D/g,"");
+}
+
 export function TestShippingContacts({storeId,order}:{storeId:string;order?:Order}){
   const {data,isPending,isError,dataUpdatedAt}=useSender(storeId);
   if(isPending)return <p role="status">Carregando remetente…</p>;
-  return <div key={dataUpdatedAt} className="space-y-3">
+  return <ContactReview key={storeId+":"+dataUpdatedAt+":"+order?.id} data={data} order={order} isError={isError}/>;
+}
+
+function ContactReview({data,order,isError}:{data?:Contact|null;order?:Order;isError:boolean}){
+  const recipient=order?orderContact(order):{name:"Pessoa Teste",email:"to@example.com",document:""};
+  const [duplicate,setDuplicate]=useState(()=>sameDocument(data?.document||"",recipient.document));
+  return <div className="space-y-3" onChange={e=>{
+    const input=e.target;
+    if(!(input instanceof HTMLInputElement)||!input.form)return;
+    if(input.name==="fromdocument"||input.name==="todocument"){
+      const form=new FormData(input.form);
+      setDuplicate(sameDocument(String(form.get("fromdocument")??""),String(form.get("todocument")??"")));
+    }
+  }}>
     <fieldset className="space-y-2">
       <legend className="font-semibold text-sm">Remetente de teste</legend>
       <p className="text-xs text-muted-foreground">{isError?"Falha ao carregar. Preencha manualmente.":data?"Dados salvos da loja. Alterações aqui valem só para este envio.":"Para reutilizar, salve em Integrações → Melhor Envio → Remetente de teste."}</p>
-      <ContactFields key={dataUpdatedAt} prefix="from" initial={data||{name:"Loja Teste",email:"from@example.com"}}/>
+      <ContactFields prefix="from" initial={data||{name:"Loja Teste",email:"from@example.com"}}/>
     </fieldset>
     <fieldset className="space-y-2">
       <legend className="font-semibold text-sm">Destinatário de teste</legend>
       {order&&<p className="text-xs text-muted-foreground">Preenchido pelo pedido. Revise e substitua dados reais por fictícios. O pedido original não será alterado.</p>}
-      <ContactFields key={order?.id} prefix="to" initial={order?orderContact(order):{name:"Pessoa Teste",email:"to@example.com"}}/>
+      <ContactFields prefix="to" initial={recipient}/>
+      {duplicate&&<p role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-sm">
+        Remetente e destinatário têm o mesmo CPF. Se forem pessoas diferentes, use outro CPF fictício válido no destinatário. A alteração vale só para este teste.
+      </p>}
     </fieldset>
     <label className="flex items-center gap-2 text-xs"><input type="checkbox" required name="sandboxConfirmed"/>Confirmo que os dados são fictícios para envio ao Sandbox.</label>
   </div>;
