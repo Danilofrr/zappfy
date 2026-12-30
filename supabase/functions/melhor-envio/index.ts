@@ -6,7 +6,13 @@ const url=env("SUPABASE_URL");
 const db=createClient(url,env("SUPABASE_SERVICE_ROLE_KEY"),{auth:{persistSession:false,autoRefreshToken:false}});
 const host="https://sandbox.melhorenvio.com.br";
 const callback=url+"/functions/v1/melhor-envio";
-const client_id=env("ME_SANDBOX_CLIENT_ID"),client_secret=env("ME_SANDBOX_CLIENT_SECRET"),contact=env("ME_CONTACT_EMAIL");
+function setting(key:string){
+  const value=env(key).trim();
+  return value.replace(/^(['"])(.*)\1$/, "$2").trim();
+}
+const client_id=setting("ME_SANDBOX_CLIENT_ID");
+const client_secret=setting("ME_SANDBOX_CLIENT_SECRET");
+const contact=setting("ME_CONTACT_EMAIL");
 const ready=Boolean(client_id && client_secret && contact);
 const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, x-client-info, content-type","Cache-Control":"no-store","Referrer-Policy":"no-referrer"};
 const table=()=>db.from("me_sandbox");
@@ -19,6 +25,13 @@ async function post(path:string,body:object,token?:string){
   const res=await fetch(host+path,{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),
     headers:{"Content-Type":"application/json",Accept:"application/json","User-Agent":"Zappfy ("+contact+")",
     ...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify(body)});
+  if(!res.ok && path==="/oauth/token"){
+    const reason=(await res.json().catch(()=>null))?.error;
+    if(reason==="invalid_client" || res.status===401)
+      throw new Failure("O Sandbox recusou a autenticação do aplicativo ("+res.status+"). Confira se o Client ID e o Secret são do mesmo aplicativo no Sandbox. Salve no Supabase e inicie uma nova conexão na Zappfy.");
+    if(reason==="invalid_grant")
+      throw new Failure("Autorização inválida ou expirada. Volte à Zappfy e conecte novamente, sem recarregar esta página.");
+  }
   if(!res.ok) throw new Failure("Melhor Envio retornou "+res.status+". Confira os dados e a autorização.");
   return res.json();
 }
@@ -27,7 +40,7 @@ async function owner(store:string,user:string){
     throw new Failure("Somente o proprietário da loja pode configurar o frete.");
 }
 async function tokens(grant:object){
-  const t=await post("/oauth/token",{client_id,client_secret,redirect_uri:callback,...grant});
+  const t=await post("/oauth/token",{client_id:Number(client_id),client_secret,redirect_uri:callback,...grant});
   if(!t.access_token || !t.refresh_token || !(Number(t.expires_in)>0)) throw new Failure("Autorize a conta novamente.");
   return {access_token:t.access_token,refresh_token:t.refresh_token,expires_at:new Date(Date.now()+1000*t.expires_in).toISOString()};
 }
@@ -66,6 +79,8 @@ Deno.serve(async req=>{
     }
     if(!ready) return json({error:"Configure as credenciais de teste no Supabase."});
     if(b.action==="connect"){
+      if(!/^\d+$/.test(client_id) || Number(client_id)<1 || Number(client_id)>2147483647 || /\s/.test(client_secret))
+        return json({error:"Confira o ID numérico e o Secret sem espaços no Supabase."});
       const nonce=crypto.randomUUID();
       const patch={nonce,valid_until:new Date(Date.now()+600000).toISOString()};
       if(row) await update(patch);
