@@ -201,7 +201,7 @@ function PedidosPage() {
     if(!item)return null;
     return <button type="button" className="block text-left truncate max-w-full text-primary text-xs font-medium"
       onClick={()=>activeStoreId && setFreight({store:activeStoreId,order})}>
-      Teste · {item.tracking||item.shipment_status||item.service}
+      Melhor Envio · {item.tracking||item.shipment_status||item.service}
     </button>;
   }
   const canViewFinancial = hasPermission("finance");
@@ -1079,7 +1079,7 @@ function PedidosPage() {
           return (
             <div className={`flex items-center flex-wrap ${compact ? "gap-1.5" : "justify-end gap-1"}`}>
               {showShipping && activeStoreId && (shipments?.has(o.id)||!["cancelado","entregue"].includes(o.status)) &&
-                <button type="button" title="Melhor Envio · Teste" aria-label="Melhor Envio · Teste"
+                <button type="button" title="Melhor Envio" aria-label="Melhor Envio"
                   onClick={()=>setFreight({store:activeStoreId,order:o})} className={ownerActionButtonClass}>
                   <Truck className="h-4 w-4 text-primary"/>
                 </button>}

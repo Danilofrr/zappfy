@@ -47,12 +47,12 @@ export function ShippingDefaults(p:Props){
     setSaving(true);setError("");
     try{
       const action=!values?"saveOrigin":p.orderId?"saveOrderPackage":"save";
-      const {data,error}=await supabase.functions.invoke("melhor-envio",{body:{
+      const {data,error}=await supabase.functions.invoke("melhor-envio-oficial",{body:{
         action,storeId:p.storeId,origin,defaultOnly,productId:p.productId,orderId:p.orderId,
         packageKey:p.packageKey,box:values?readBox(values):undefined,makeDefault:values?.has("makeDefault")
       }});
       if(error||!data?.ok)throw Error(data?.error||"Não foi possível salvar. Tente novamente.");
-      await Promise.all([["me-sandbox",p.storeId],["order-shipment",p.storeId]].map(queryKey=>
+      await Promise.all([["me-live",p.storeId],["live-order-shipment",p.storeId]].map(queryKey=>
         cache.invalidateQueries({queryKey})));
       if(toggle)toggle.checked=false;
       setChanged(false);setBoxEdited(false);p.onSaved();

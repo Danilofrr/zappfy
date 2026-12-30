@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import type { Order } from "@/lib/store";
 
-const fields={name:"Nome",document:"CPF",phone:"Telefone",email:"E-mail",address:"Rua",number:"Número",district:"Bairro",city:"Cidade",state_abbr:"UF"};
+const fields={name:"Nome",document:"CPF ou CNPJ",phone:"Telefone",email:"E-mail",address:"Rua",number:"Número",district:"Bairro",city:"Cidade",state_abbr:"UF"};
 type Contact=Record<string,string>;
 const keys=Object.keys(fields);
 export function readContact(form:FormData,prefix:string):Contact {
@@ -50,9 +50,9 @@ function ContactFields({prefix,initial}:{prefix:string;initial:Contact}){
   </div>;
 }
 
-// The sandbox profile is separate from connections, customer records and labels.
-const table=()=> (supabase as SupabaseClient).from("me_sandbox_senders");
-const senderKey=(storeId:string)=>["me-sandbox-sender",storeId];
+// The sender profile is separate from connections, customer records and labels.
+const table=()=> (supabase as SupabaseClient).from("me_live_senders");
+const senderKey=(storeId:string)=>["me-live-sender",storeId];
 function useSender(storeId:string){
   return useQuery({
     queryKey:senderKey(storeId),retry:false,gcTime:0,staleTime:Infinity,
@@ -70,7 +70,7 @@ export function SenderSettings({storeId,origin}:{storeId:string;origin?:string})
   const [busy,setBusy]=useState(false);
   async function persist(sender:Contact|null){
     if(busy)return;
-    if(sender&&!validCPF(sender.document))return toast.error("Confira o CPF de teste do remetente.");
+    if(sender&&!validCPF(sender.document)&&sender.document.replace(/\D/g,"").length!==14)return toast.error("Confira o CPF ou CNPJ do remetente.");
     if(sender&&!/^\d{10,11}$/.test(sender.phone.replace(/[\s()-]/g,"").replace(/^\+55/,"")))
       return toast.error("Informe o telefone com DDD.");
     setBusy(true);
@@ -79,19 +79,19 @@ export function SenderSettings({storeId,origin}:{storeId:string;origin?:string})
       const {error}=await query.select("store_id").single();
       if(error)throw error;
       cache.setQueryData(senderKey(storeId),sender);
-      toast.success(sender?"Remetente de teste salvo nesta loja.":"Remetente de teste removido.");
+      toast.success(sender?"Remetente salvo nesta loja.":"Remetente removido.");
     }catch{toast.error("Não foi possível atualizar o remetente. Tente novamente.");}
     finally{setBusy(false);}
   }
   return <details className="rounded-xl border p-3 text-sm">
-    <summary className="cursor-pointer font-semibold">Remetente de teste · {data?"Salvo — editar":"Configurar"}</summary>
-    <p className="my-3 text-xs text-muted-foreground">Use dados fictícios. Os envios de teste desta loja usarão o CEP de origem salvo {origin||"na seção de medidas"}.</p>
+    <summary className="cursor-pointer font-semibold">Remetente · {data?"Salvo — editar":"Configurar"}</summary>
+    <p className="my-3 text-xs text-muted-foreground">Os envios desta loja usarão o CEP de origem salvo {origin||"na seção de medidas"}.</p>
     {isPending?<p>Carregando…</p>:isError?<Button type="button" onClick={()=>refetch()}>Tentar carregar novamente</Button>:
       <form autoComplete="off" onSubmit={e=>{e.preventDefault();void persist(readContact(new FormData(e.currentTarget),"from"));}}>
         <fieldset disabled={busy} className="space-y-3">
           <ContactFields key={String(!!data)} prefix="from" initial={data||{}}/>
-          <Button type="submit">{busy?"Salvando…":"Salvar remetente de teste"}</Button>
-          {data&&<Button type="button" variant="ghost" onClick={()=>{if(window.confirm("Remover o remetente de teste desta loja?"))void persist(null);}}>Remover</Button>}
+          <Button type="submit">{busy?"Salvando…":"Salvar remetente"}</Button>
+          {data&&<Button type="button" variant="ghost" onClick={()=>{if(window.confirm("Remover o remetente desta loja?"))void persist(null);}}>Remover</Button>}
         </fieldset>
       </form>}
   </details>;
@@ -109,7 +109,7 @@ export function TestShippingContacts({storeId,order}:{storeId:string;order?:Orde
 }
 
 function ContactReview({data,order,isError}:{data?:Contact|null;order?:Order;isError:boolean}){
-  const recipient=order?orderContact(order):{name:"Pessoa Teste",email:"to@example.com",document:""};
+  const recipient=order?orderContact(order):{document:""};
   const [duplicate,setDuplicate]=useState(()=>sameDocument(data?.document||"",recipient.document));
   return <div className="space-y-3" onChange={e=>{
     const input=e.target;
@@ -120,18 +120,21 @@ function ContactReview({data,order,isError}:{data?:Contact|null;order?:Order;isE
     }
   }}>
     <fieldset className="space-y-2">
-      <legend className="font-semibold text-sm">Remetente de teste</legend>
-      <p className="text-xs text-muted-foreground">{isError?"Falha ao carregar. Preencha manualmente.":data?"Dados salvos da loja. Alterações aqui valem só para este envio.":"Para reutilizar, salve em Integrações → Melhor Envio → Remetente de teste."}</p>
-      <ContactFields prefix="from" initial={data||{name:"Loja Teste",email:"from@example.com"}}/>
+      <legend className="font-semibold text-sm">Remetente</legend>
+      <p className="text-xs text-muted-foreground">{isError?"Falha ao carregar. Preencha manualmente.":data?"Dados salvos da loja. Alterações aqui valem só para este envio.":"Para reutilizar, salve em Integrações → Melhor Envio → Remetente."}</p>
+      <ContactFields prefix="from" initial={data||{}}/>
     </fieldset>
     <fieldset className="space-y-2">
-      <legend className="font-semibold text-sm">Destinatário de teste</legend>
-      {order&&<p className="text-xs text-muted-foreground">Preenchido pelo pedido. Revise e substitua dados reais por fictícios. O pedido original não será alterado.</p>}
+      <legend className="font-semibold text-sm">Destinatário</legend>
+      {order&&<p className="text-xs text-muted-foreground">Preenchido pelo pedido. Confira os dados de entrega. O pedido original não será alterado.</p>}
       <ContactFields prefix="to" initial={recipient}/>
       {duplicate&&<p role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-sm">
-        Remetente e destinatário têm o mesmo CPF. Se forem pessoas diferentes, use outro CPF fictício válido no destinatário. A alteração vale só para este teste.
+        Os CPFs são iguais. Confira os documentos antes de prosseguir.
       </p>}
     </fieldset>
-    <label className="flex items-center gap-2 text-xs"><input type="checkbox" required name="sandboxConfirmed"/>Confirmo que os dados são fictícios para envio ao Sandbox.</label>
+    <label className="block text-sm">Chave de acesso da NF-e
+      <Input name="invoice" required inputMode="numeric" pattern="[0-9]{44}" maxLength={44} placeholder="44 dígitos da nota fiscal da venda"/>
+    </label>
+    <label className="flex items-center gap-2 text-xs"><input type="checkbox" required name="reviewed"/>Conferi os dados da venda e os endereços de envio.</label>
   </div>;
 }

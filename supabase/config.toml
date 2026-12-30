@@ -2,3 +2,7 @@ project_id = "czoekxxxxdbxclmpmlya"
 [functions.melhor-envio]
 # OAuth callback uses a single-use state. All POSTs verify the owner via Auth.
 verify_jwt = false
+
+[functions.melhor-envio-oficial]
+# Owner JWT, OAuth nonce or signed webhook verified by the handler.
+verify_jwt = false

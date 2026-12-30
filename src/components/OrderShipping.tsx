@@ -13,7 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 
 const stages={
   creating:"Verificando carrinho",checkout:"No carrinho",paying:"Confirmando pagamento",
-  generate:"Pago",generating:"Gerando etiqueta",print:"Etiqueta solicitada",cancelled:"Cancelado"
+  generate:"Pago",generating:"Gerando etiqueta",print:"Etiqueta gerada",cancelled:"Cancelado"
 };
 type Shipment={
   order_id:string;shipment_id:string|null;stage:keyof typeof stages;service:string;price:number;
@@ -23,7 +23,7 @@ type Rate={id:number;label:string;price:number;days:number|null};
 
 
 async function request(storeId:string,action:string,params:object={}){
-  const {data,error}=await supabase.functions.invoke("melhor-envio",{body:{storeId,action,...params}});
+  const {data,error}=await supabase.functions.invoke("melhor-envio-oficial",{body:{storeId,action,...params}});
   if(error||!data||data.error)throw Error(data?.error||"Não foi possível consultar o envio. Reabra o pedido.");
   return data;
 }
@@ -31,7 +31,7 @@ async function request(storeId:string,action:string,params:object={}){
 export function useOrderShipments(storeId:string|null|undefined,enabled:boolean){
 
   return useQuery({
-    queryKey:["order-shipments",storeId],enabled:!!storeId && enabled,
+    queryKey:["live-order-shipments",storeId],enabled:!!storeId && enabled,
     retry:false,staleTime:30000,refetchInterval:90000,
     queryFn:async()=>{
       const map=new Map<string,Shipment>();
@@ -57,9 +57,16 @@ export function OrderShipping({storeId,order,close}:{storeId:string;order:Order;
     order.notes?.match(/CEP\s*:\s*(\d{5}-?\d{3})/i)?.[1]||""));
   const [box,setBox]=useState<Record<string,number>>();
   const call=(action:string,params:object={})=>request(storeId,action,{orderId:order.id,...params});
-  const key=["order-shipment",storeId,order.id];
+  const key=["live-order-shipment",storeId,order.id];
   const detail=useQuery<{shipment:Shipment|null;origin?:string;box?:Record<string,number>;packageKey?:string;multi?:boolean;source?:string}>({
-    queryKey:key,queryFn:()=>call("orderRead"),retry:false,refetchOnWindowFocus:false,refetchOnMount:"always"
+    queryKey:key,queryFn:async()=>{
+      const result=await call("orderRead");
+      if(result.shipment?.tracking)void cache.invalidateQueries({queryKey:["live-order-shipments",storeId]});
+      return result;
+    },retry:false,refetchOnWindowFocus:false,refetchOnMount:"always",refetchInterval:q=>{
+      const current=q.state.data?.shipment;
+      return !busy&&current?.shipment_id&&!current.tracking&&current.stage!=="cancelled"?30000:false;
+    }
   });
   const row=detail.data?.shipment;
   const locked=busy||detail.isFetching;
@@ -72,7 +79,7 @@ export function OrderShipping({storeId,order,close}:{storeId:string;order:Order;
       if(r.quotes){setBox(r.box);setRates(r.quotes);return;}
       if(r.url){setLink(r.url);return;}
       cache.setQueryData(key,{...detail.data,shipment:r.shipment});
-      void cache.invalidateQueries({queryKey:["order-shipments",storeId]});
+      void cache.invalidateQueries({queryKey:["live-order-shipments",storeId]});
       if(action==="orderTrack")toast.success(r.shipment.tracking?"Rastreio atualizado.":"Consulta concluída. Código ainda indisponível.");
     }catch(e){
       setError(e instanceof Error?e.message:"Tente novamente.");
@@ -83,13 +90,13 @@ export function OrderShipping({storeId,order,close}:{storeId:string;order:Order;
   return <Dialog open onOpenChange={open=>{if(!open&&!busy)close();}}>
     <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
       <DialogHeader>
-        <DialogTitle className="flex gap-2 items-center"><Truck className="size-5 text-primary"/> Melhor Envio · Teste</DialogTitle>
+        <DialogTitle className="flex gap-2 items-center"><Truck className="size-5 text-primary"/> Melhor Envio</DialogTitle>
         <DialogDescription>{order.customer} · {order.city} · Pedido {order.id.slice(0,8)}</DialogDescription>
       </DialogHeader>
       <div className="text-sm bg-muted p-3 rounded-xl space-y-1">
         {order.items.map((it,i)=><div key={i} className="flex justify-between gap-2"><span>{it.qty} × {it.name}</span><strong>{brl(it.price*it.qty)}</strong></div>)}
       </div>
-      <p className="text-xs text-muted-foreground">Sandbox · Sem cobrança ou postagem real. Use dados fictícios. A simulação não altera os motoboys nem o status da venda.</p>
+      <p className="text-xs text-muted-foreground">Frete da loja · Adicionar ao carrinho não gera cobrança. A compra da etiqueta usa saldo real.</p>
       {detail.isLoading && <p>Consultando envio…</p>}
       {(error||detail.error) && <p role="alert" className="text-sm text-destructive">{error||detail.error?.message}</p>}
       {detail.data && !row && <fieldset disabled={locked} className="space-y-4 min-w-0">
@@ -108,29 +115,36 @@ export function OrderShipping({storeId,order,close}:{storeId:string;order:Order;
         {selected && <form autoComplete="off" className="space-y-3" onSubmit={e=>{
           e.preventDefault();
           const f=new FormData(e.currentTarget);
-          if(!f.has("sandboxConfirmed"))return;
-          void run("orderCart",{box,destination,service:selected.id,price:selected.price,from:readContact(f,"from"),to:readContact(f,"to")});
+          if(!f.has("reviewed"))return;
+          void run("orderCart",{invoice:f.get("invoice"),box,destination,service:selected.id,price:selected.price,from:readContact(f,"from"),to:readContact(f,"to")});
         }}>
           <TestShippingContacts storeId={storeId} order={order}/>
-          <Button className="w-full">Adicionar ao carrinho de teste</Button>
+          <Button className="w-full">Adicionar ao carrinho</Button>
         </form>}
       </fieldset>}
       {row && <fieldset disabled={locked} className="grid gap-3 text-sm min-w-0">
         <div className="border border-primary/30 bg-primary/5 rounded-xl p-4 space-y-2">
           <p className="flex justify-between gap-2"><strong>{row.service}</strong>{brl(Number(row.price))}</p>
-          <p>{stages[row.stage]} {row.shipment_status && " · "+row.shipment_status}</p>
+          <p>{stages[row.stage]} {row.shipment_status && row.shipment_status!==stages[row.stage] && " · "+row.shipment_status}</p>
           {row.tracking && <div className="flex items-center gap-2 flex-wrap">
             <code className="text-lg select-all">{row.tracking}</code>
             <Button size="sm" variant="outline" onClick={async()=>{try{await navigator.clipboard.writeText(row.tracking!);toast.success("Código copiado.");}catch{toast.error("Copie o código manualmente.");}}}>Copiar</Button>
           </div>}
           <p className="text-xs text-muted-foreground break-all">{row.shipment_id}</p>
         </div>
-        {row.stage==="checkout" && <Button onClick={()=>run("orderPay",{shipmentId:row.shipment_id})}>Pagar {brl(Number(row.price))} com saldo de teste</Button>}
-        {row.stage==="generate" && <Button onClick={()=>run("orderGenerate",{shipmentId:row.shipment_id})}>Gerar etiqueta de teste</Button>}
+        {row.stage==="checkout" && <>
+          <Button onClick={()=>{
+            if(window.confirm("Confirmar pagamento de "+brl(Number(row.price))+" com o saldo real do Melhor Envio?"))
+              void run("orderPay",{shipmentId:row.shipment_id,confirmPayment:true,confirmedPrice:Number(row.price)});
+          }}>Pagar {brl(Number(row.price))} com saldo</Button>
+          <a href="https://melhorenvio.com.br/" target="_blank" rel="noopener noreferrer" className="rounded-lg border p-3 text-center font-medium text-primary">Pagar no Melhor Envio ↗</a>
+          <p className="text-xs text-muted-foreground">Abra o carrinho no Melhor Envio e selecione um ou mais fretes. Se já pagou por lá, clique em Atualizar envio.</p>
+        </>}
+        {row.stage==="generate" && <Button onClick={()=>run("orderGenerate",{shipmentId:row.shipment_id})}>Gerar etiqueta</Button>}
         {row.stage==="print" && <Button onClick={()=>run("orderPrint")}>Consultar impressão</Button>}
-        {link && <a href={link} target="_blank" rel="noreferrer" className="underline text-primary">Abrir etiqueta de teste ↗</a>}
+        {link && <a href={link} target="_blank" rel="noreferrer" className="underline text-primary">Abrir etiqueta ↗</a>}
         {row.shipment_id && <Button variant="outline" onClick={()=>run("orderTrack")}>Consultar rastreio</Button>}
-        {["creating","paying","generating"].includes(row.stage) && <p>Operação em confirmação. Confira o envio no Sandbox antes de repetir.</p>}
+        {["creating","paying","generating"].includes(row.stage) && <p>Operação em confirmação. Confira o envio no Melhor Envio antes de repetir.</p>}
         <Button variant="ghost" onClick={()=>detail.refetch()}>Atualizar envio</Button>
       </fieldset>}
     </DialogContent>
