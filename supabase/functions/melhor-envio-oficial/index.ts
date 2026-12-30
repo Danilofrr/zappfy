@@ -1,3 +1,4 @@
+import {cartDocument, ContentError, summarize} from "./content.ts";
 import {employeeCan} from "./permissions.ts";
 import {pack,packageKey,verifiedEvent} from "./packing.ts";
 import {createClient} from "npm:@supabase/supabase-js@2";
@@ -240,9 +241,14 @@ async function orderAction(b:any,row:any,token:string,api:(path:string,data:obje
   if(["cancelado","entregue"].includes(order.status)) throw new Failure("O pedido já foi encerrado.");
   if(action==="orderQuote"||action==="orderCart"){
     if(current)throw new Failure("Esse pedido já tem um envio. Reabra para consultar.");
-    const {box,products,value}=pack(order.items,row.packages,b.box);
+    const custom=b.content===undefined?null:summarize(b.content);
+    const packed=custom?{...custom,box:parcel(b.box)}:pack(order.items,row.packages,b.box);
+    const {box}=packed;
+    const {products,value}=packed;
+    const declaration=custom?.declaration??false;
+    const doc=action==="orderCart"?cartDocument(declaration,b,!custom):null;
     const origin=cep(row.origin),destination=cep(b.destination);
-    const options={insurance_value:value,receipt:false,own_hand:false};
+    const options={insurance_value:custom?.insurance??value,non_commercial:declaration,receipt:false,own_hand:false};
     const quotes=rates(await api("shipment/calculate",{from:{postal_code:origin},to:{postal_code:destination},package:box,options}));
     if(action==="orderQuote")return {quotes,box,value};
     const rate=quotes.find(x=>x.id===b.service && x.price===b.price);
@@ -250,13 +256,12 @@ async function orderAction(b:any,row:any,token:string,api:(path:string,data:obje
     const from=cartAddress(b.from,origin,"remetente");
     const to=cartAddress(b.to,destination,"destinatário");
     if(products.some(p=>!p.name))throw new Failure("Confira o nome dos produtos no pedido.");
-    const invoice=String(b.invoice||"").replace(/\s/g,"");
-    if(!/^\d{44}$/.test(invoice))throw new Failure("Informe a chave de 44 dígitos da NF-e da venda.");
+    if(!doc)throw new Failure("Confira o documento do envio.");
     const lock=await shipments().insert({store_id,owner_id,order_id,stage:"creating",service:rate.label,price:rate.price});
     if(lock.error)throw new Failure("Não foi possível reservar o pedido. Confira se já existe um envio.");
     let entry;
     try{
-      entry=await api("cart",{service:rate.id,from,to,products,volumes:[box],options:{...options,non_commercial:false,invoice:{key:invoice},platform:"Zappfy"}});
+      entry=await api("cart",{service:rate.id,from:{...from,...doc.sender},to,products,volumes:[box],options:{...options,...doc.options,platform:"Zappfy"}});
     }catch(e){
       if(e instanceof Rejected)await scope(shipments().delete()).eq("stage","creating");
       throw e;
@@ -409,7 +414,7 @@ Deno.serve(async req=>{
     }
     return json({},400);
   }catch(e){
-    const message=e instanceof Error && /^(Confira os itens|Quantidade ou preço|Salve as medidas|Confira o valor|Informe medidas|Informe um CEP)/.test(e.message) ? e.message : e instanceof Failure ? e.message : "Confira os dados e tente novamente.";
+    const message=e instanceof Error && /^(Confira os itens|Quantidade ou preço|Salve as medidas|Confira o valor|Informe medidas|Informe um CEP)/.test(e.message) ? e.message : e instanceof Failure || e instanceof ContentError ? e.message : "Confira os dados e tente novamente.";
     return req.method==="GET"?new Response(message,{headers,status:400}):json({error:message});
   }
 });

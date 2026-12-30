@@ -1,3 +1,5 @@
+import { ShippingContentEditor, ShippingDocumentFields } from "./ShippingContentEditor";
+import { summarize, type ShippingContent } from "../../supabase/functions/melhor-envio-oficial/content";
 import { TestShippingContacts, readContact } from "@/components/TestShippingContacts";
 import { ShippingDefaults } from "@/components/ShippingDefaults";
 import { useState } from "react";
@@ -48,6 +50,10 @@ export function useOrderShipments(storeId:string|null|undefined,enabled:boolean)
 
 export function OrderShipping({storeId,order,close}:{storeId:string;order:Order;close:()=>void}){
   const {access,hasPermission}=useStore();
+  const [content,setContent]=useState<ShippingContent>(()=>({
+    kind:"invoice",insurance:null,
+    lines:order.items.map(item=>({name:item.name,qty:String(item.qty),price:Number(item.price).toFixed(2).replace(".",",")}))
+  }));
   const canPay=hasPermission("me_pay");
   const cache=useQueryClient();
   const [busy,setBusy]=useState(false);
@@ -95,19 +101,24 @@ export function OrderShipping({storeId,order,close}:{storeId:string;order:Order;
         <DialogTitle className="flex gap-2 items-center"><Truck className="size-5 text-primary"/> Melhor Envio</DialogTitle>
         <DialogDescription>{order.customer} · {order.city} · Pedido {order.id.slice(0,8)}</DialogDescription>
       </DialogHeader>
-      <div className="text-sm bg-muted p-3 rounded-xl space-y-1">
+      {row && <div className="text-sm bg-muted p-3 rounded-xl space-y-1">
         {order.items.map((it,i)=><div key={i} className="flex justify-between gap-2"><span>{it.qty} × {it.name}</span><strong>{brl(it.price*it.qty)}</strong></div>)}
-      </div>
+      </div>}
       <p className="text-xs text-muted-foreground">Frete da loja · Adicionar ao carrinho não gera cobrança. A compra da etiqueta usa saldo real.</p>
       {detail.isLoading && <p>Consultando envio…</p>}
       {(error||detail.error) && <p role="alert" className="text-sm text-destructive">{error||detail.error?.message}</p>}
       {detail.data && !row && <fieldset disabled={locked} className="space-y-4 min-w-0">
+        <ShippingContentEditor draft={content} change={next=>{reset();setContent(next);}}/>
         <ShippingDefaults canSave={hasPermission("me_settings")} key={JSON.stringify([detail.data.origin,detail.data.box,detail.data.source])}
           storeId={storeId} orderId={order.id} origin={detail.data.origin} box={detail.data.box}
           packageKey={detail.data.packageKey} multi={detail.data.multi} source={detail.data.source}
           destination={destination} onDestination={v=>{reset();setDestination(v);}}
           onChange={reset} onSaved={()=>{reset();setBox(undefined);}}
-          onQuote={parcel=>{reset();void run("orderQuote",{destination,box:parcel});}}/>
+          onQuote={parcel=>{
+            reset();
+            try{summarize(content);}catch(e){setError(e instanceof Error?e.message:"Confira os itens.");return;}
+            void run("orderQuote",{destination,box:parcel,content});
+          }}/>
         {rates?.length===0 && <p>Sem opções para este pacote e CEP.</p>}
         {rates?.map(r=><label key={r.id} className="flex items-center gap-2 text-sm border rounded-xl p-3 cursor-pointer">
           <input type="radio" name="service" checked={selected?.id===r.id} onChange={()=>setSelected(r)}/>
@@ -118,9 +129,10 @@ export function OrderShipping({storeId,order,close}:{storeId:string;order:Order;
           e.preventDefault();
           const f=new FormData(e.currentTarget);
           if(!f.has("reviewed"))return;
-          void run("orderCart",{invoice:f.get("invoice"),box,destination,service:selected.id,price:selected.price,from:readContact(f,"from"),to:readContact(f,"to")});
+          void run("orderCart",{content,invoice:f.get("invoice"),registration:f.get("registration"),eligible:f.has("eligible"),dce:f.get("dce"),box,destination,service:selected.id,price:selected.price,from:readContact(f,"from"),to:readContact(f,"to")});
         }}>
           <TestShippingContacts useStoreSender={!access?.isOwner} storeId={storeId} order={order}/>
+          <ShippingDocumentFields declaration={content.kind==="declaration"}/>
           <Button className="w-full">Adicionar ao carrinho</Button>
         </form>}
       </fieldset>}

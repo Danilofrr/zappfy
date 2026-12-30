@@ -150,9 +150,6 @@ function ContactReview({data,order,isError,useStoreSender}:{useStoreSender?:bool
         Os CPFs são iguais. Confira os documentos antes de prosseguir.
       </p>}
     </fieldset>
-    <label className="block text-sm">Chave de acesso da NF-e
-      <Input name="invoice" required inputMode="numeric" pattern="[0-9]{44}" maxLength={44} placeholder="44 dígitos da nota fiscal da venda"/>
-    </label>
-    <label className="flex items-center gap-2 text-xs"><input type="checkbox" required name="reviewed"/>Conferi os dados da venda e o endereço de entrega.</label>
+    <label className="flex items-center gap-2 text-xs"><input type="checkbox" required name="reviewed"/>Conferi os itens, os valores e o endereço de entrega.</label>
   </div>;
 }
