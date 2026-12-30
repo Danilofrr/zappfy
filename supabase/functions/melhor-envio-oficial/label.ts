@@ -29,6 +29,18 @@ const isPdf = (data:Uint8Array) => data.length>8 &&
   new TextDecoder().decode(data.subarray(0,5))==="%PDF-" &&
   new TextDecoder().decode(data.subarray(-1024)).includes("%%EOF");
 
+// The single-label endpoint can return a one-element JSON array or a
+// one-entry map containing a signed object URL. Never pick from a batch.
+function singleFile(body:unknown,id:string):unknown {
+  if(!body || typeof body!=="object")return body;
+  const record=body as Record<string,unknown>;
+  for(const key of [id,"pdf","url","file","data"]){
+    if(Object.hasOwn(record,key) && record[key]!=null)return record[key];
+  }
+  const values=Object.values(record);
+  return values.length===1?values[0]:null;
+}
+
 export async function labelPdf(id:string, token:string, contact:string, get:typeof fetch=fetch) {
   const signal=AbortSignal.timeout(18000);
   const headers={Accept:"application/pdf, application/json, application/octet-stream", "User-Agent":"Zappfy ("+contact+")"};
@@ -42,12 +54,13 @@ export async function labelPdf(id:string, token:string, contact:string, get:type
       const text=new TextDecoder().decode(bytes).trim();
       let payload;
       try{payload=JSON.parse(text);}catch{payload=text;}
-      const file=typeof payload==="string"?payload:payload?.pdf??payload?.data?.pdf??payload?.data??payload?.file;
+      let file:unknown=payload;
+      for(let i=0;i<4 && file && typeof file==="object";i++)file=singleFile(file,id);
       if(typeof file==="string" && /^(data:application\/pdf;base64,)?JVBER/.test(file)){
         const decoded=Uint8Array.from(atob(file.replace(/^data:application\/pdf;base64,/,"")),c=>c.charCodeAt(0));
         if(isPdf(decoded))return decoded;
       }
-      next=payload?.url??payload?.data?.url??(typeof file==="string"&&file.startsWith("https://")?file:null);
+      next=typeof file==="string"&&file.startsWith("https://")?file:null;
     }else{
       await res.body?.cancel();
       if(res.status===401||res.status===403)throw new LabelError("O Melhor Envio não autorizou a impressão. Confira a conexão da loja.");
@@ -55,9 +68,11 @@ export async function labelPdf(id:string, token:string, contact:string, get:type
     }
     if(!next||typeof next!=="string")break;
     const target=new URL(next,url);
+    const providerBucket=target.hostname==="me-0047-prod.s3.amazonaws.com";
     if(target.protocol!=="https:" || target.username || target.password || target.port ||
-      !(target.hostname==="melhorenvio.com.br" || target.hostname.endsWith(".melhorenvio.com.br")))break;
+      !(providerBucket || target.hostname==="melhorenvio.com.br" || target.hostname.endsWith(".melhorenvio.com.br")))
+      throw new LabelError("O endereço do arquivo não foi reconhecido. A etiqueta já está gerada. Não compre outra.");
     url=target;
   }
-  throw new LabelError("O Melhor Envio ainda não disponibilizou o PDF deste envio. Tente novamente em instantes.");
+  throw new LabelError("Não foi possível ler o PDF da etiqueta já gerada. Tente abrir novamente, sem repetir a compra.");
 }

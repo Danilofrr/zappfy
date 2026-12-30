@@ -40,3 +40,25 @@ test("recusa link externo, login HTML, arquivo incompleto e erros do provedor",a
     assert.equal(count,1);
   }
 });
+test("PDF de produção em resposta unitária com URL temporária do Melhor Envio no S3",async()=>{
+  const address="https://me-0047-prod.s3.amazonaws.com/example.pdf?key=example";
+  for(const payload of [[address],{"file.pdf":address},{data:[address]},{url:address}]){
+    let requests=0;
+    const bytes=await labelPdf("abc","token","mail",async(url,opts)=>{
+      if(requests++===0)return Response.json(payload);
+      assert.equal(String(url),address);
+      assert.equal(new Headers(opts?.headers).has("authorization"),false);
+      return new Response(pdf);
+    });
+    assert.equal(requests,2);
+    assert.equal(new TextDecoder().decode(bytes),pdf);
+  }
+});
+test("não segue outros buckets, domínios parecidos ou listas ambíguas",async()=>{
+  const actual="https://me-0047-prod.s3.amazonaws.com/a.pdf";
+  for(const body of [[actual,actual],["https://other.s3.amazonaws.com/a"],["https://me-0047-prod.s3.amazonaws.com.example.org/a"]]){
+    let requests=0;
+    await assert.rejects(()=>labelPdf("a","token","mail",async()=>{requests++;return Response.json(body);}));
+    assert.equal(requests,1);
+  }
+});
