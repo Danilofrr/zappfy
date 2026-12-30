@@ -6,7 +6,16 @@ import {Input} from "@/components/ui/input";
 import {Button} from "@/components/ui/button";
 import {supabase} from "@/integrations/supabase/client";
 
-const dimensions={weight:"Peso (kg)",height:"Altura (cm)",width:"Largura (cm)",length:"Comprimento (cm)"};
+const dimensions={height:"Altura (cm)",width:"Largura (cm)",length:"Comprimento (cm)"};
+type Unit="g"|"kg";
+function kilograms(raw:string,unit:Unit){
+  const value=raw.trim().replace(",",".");
+  if(!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(value))return NaN;
+  return Number(value)/(unit==="g"?1000:1);
+}
+function displayWeight(kg:number,unit:Unit){
+  return (unit==="g"?kg*1000:kg).toLocaleString("pt-BR",{useGrouping:false,maximumFractionDigits:9});
+}
 type Parcel=Record<string,number>;
 type Props={
   storeId:string;origin?:string|null;box?:Parcel;productId?:string;orderId?:string;
@@ -22,6 +31,12 @@ export function ShippingDefaults(p:Props){
   const [changed,setChanged]=useState(false);
   const [boxEdited,setBoxEdited]=useState(false);
   const [error,setError]=useState("");
+  const initialKg=p.box?.weight;
+  const [unit,setUnit]=useState<Unit>(!initialKg||initialKg<1?"g":"kg");
+  const [weight,setWeight]=useState(()=>initialKg?displayWeight(initialKg,unit):"");
+  const kg=kilograms(weight,unit);
+  const otherUnit=unit==="g"?"kg":"g";
+  const validWeight=kg>=0.001&&kg<=1000;
   const defaultOnly=!p.orderId&&!p.productId;
   const target=defaultOnly?"padrão da loja":p.multi?"esta combinação":"este produto";
   const originChanged=origin.replace("-","")!==(p.origin??"").replace("-","");
@@ -46,10 +61,12 @@ export function ShippingDefaults(p:Props){
     finally{setSaving(false);}
   }
   function readBox(f:FormData){
-    return Object.fromEntries(Object.keys(dimensions).map(k=>[k,Number(f.get(k))]));
+    return {weight:kg,...Object.fromEntries(Object.keys(dimensions).map(k=>[k,Number(f.get(k))]))};
   }
   return <form className="space-y-3" onSubmit={e=>{
     e.preventDefault();
+    if(!validWeight){setError("Informe um peso de 1 g a 1000 kg, sem separador de milhar.");return;}
+    if(kg>=100&&!window.confirm("O pacote pesa mesmo "+displayWeight(kg,"kg")+" kg? Confira a unidade antes de continuar."))return;
     const f=new FormData(e.currentTarget);
     if((e.nativeEvent as SubmitEvent).submitter?.getAttribute("value")==="quote" && p.onQuote){
       if(originChanged){setError("Salve o novo CEP de origem antes de calcular.");return;}
@@ -71,7 +88,28 @@ export function ShippingDefaults(p:Props){
           <strong className="text-sm">{defaultOnly?"Pacote padrão da loja":p.multi?"Pacote do pedido":"Pacote por unidade"}</strong>
           <span className="text-xs text-muted-foreground">{changed?"Alterações não salvas":!p.box?"Sem medidas":p.source==="estimated"?"Estimativa":p.source==="default"?"Padrão da loja":"Salvo"}</span>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div className="grid grid-cols-3 gap-2 items-end">
+          <div className="col-span-3 flex items-end gap-2">
+            <label className="text-xs flex-1 min-w-0">Peso ({unit})
+              <Input required inputMode="decimal" value={weight} placeholder={unit==="g"?"Ex. 500":"Ex. 0,5"}
+                onChange={e=>{setWeight(e.target.value);edit();}}/>
+            </label>
+            <select aria-label="Unidade de peso" className="h-10 rounded-md border border-input bg-background px-2 text-sm"
+              value={unit} onChange={()=>{
+                if(Number.isFinite(kg))setWeight(displayWeight(kg,otherUnit));
+                setUnit(otherUnit);setError("");
+              }}>
+              <option value="g">Gramas (g)</option>
+              <option value="kg">Quilos (kg)</option>
+            </select>
+          </div>
+          {weight && <p aria-live="polite" className="col-span-3 text-xs text-muted-foreground">
+            {validWeight?"Equivale a "+displayWeight(kg,otherUnit)+" "+otherUnit:"Informe de 1 g a 1000 kg, sem separador de milhar."}
+          </p>}
+          {unit==="kg"&&kg>=100&&Number.isFinite(kg)&&<div className="col-span-3 text-sm text-destructive">
+            Você informou {weight} kg. Quis dizer gramas?{" "}
+            <button type="button" className="underline font-semibold" onClick={()=>{setUnit("g");edit();}}>Usar {weight} g</button>
+          </div>}
           {Object.entries(dimensions).map(([k,title])=><label key={k} className="text-xs">{title}
             <Input name={k} type="number" inputMode="decimal" min="0.001" max="1000" step="any" required defaultValue={p.box?.[k]} onChange={edit}/>
           </label>)}
