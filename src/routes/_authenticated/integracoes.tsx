@@ -1,3 +1,4 @@
+import { useStore } from "@/lib/store";
 import { MelhorEnvio } from "@/components/MelhorEnvio";
 import { Truck } from "lucide-react";
 import { createFileRoute } from "@tanstack/react-router";
@@ -41,6 +42,16 @@ export const Route = createFileRoute("/_authenticated/integracoes")({
 });
 
 function Page() {
+  const { access, hasPermission } = useStore();
+  if (!access) return <AppShell title="Integrações"><p>Consultando acessos…</p></AppShell>;
+  const shipping = hasPermission("me_settings");
+  if (!hasPermission("integrations")) {
+    return <AppShell title="Integrações">{shipping ? <MelhorEnvio /> : <p>Sem acesso às integrações desta loja.</p>}</AppShell>;
+  }
+  return <IntegrationsPage key={access.storeId+String(shipping)} canShip={shipping} />;
+}
+
+function IntegrationsPage({canShip}:{canShip:boolean}) {
   const [shipping, setShipping] = useState(false);
   const getStatus = useServerFn(getFacebookIntegrationStatus);
   const save = useServerFn(saveFacebookIntegration);
@@ -111,15 +122,15 @@ function Page() {
 
   return (
     <AppShell title="Integrações" subtitle="Conecte ferramentas externas ao Zappfy">
-      <div className="grid grid-cols-2 gap-2 mb-5 max-w-lg">
+      {canShip && <div className="grid grid-cols-2 gap-2 mb-5 max-w-lg">
         <Button variant={shipping ? "outline" : "default"} aria-pressed={!shipping} onClick={() => setShipping(false)}>
           <Facebook className="size-4" /> Meta Ads {connected && <CheckCircle2 className="size-4" />}
         </Button>
         <Button variant={shipping ? "default" : "outline"} aria-pressed={shipping} onClick={() => setShipping(true)}>
           <Truck className="size-4" /> Melhor Envio
         </Button>
-      </div>
-      {shipping ? <MelhorEnvio /> : <div className="grid gap-6 lg:grid-cols-3">
+      </div>}
+      {canShip && shipping ? <MelhorEnvio /> : <div className="grid gap-6 lg:grid-cols-3">
         {/* Card principal */}
         <div className="lg:col-span-2 rounded-2xl border border-border bg-card p-6 shadow-elegant">
           <div className="flex items-start gap-4">

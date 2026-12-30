@@ -192,7 +192,7 @@ function PedidosPage() {
   const { activeStoreId } = useActiveStore();
   const [freight,setFreight]=useState<{store:string;order:Order}|null>(null);
   const [shippingOnly,setShippingOnly]=useState(false);
-  const showShipping=access?.isOwner===true && state.settings.businessSegment!=="delivery";
+  const showShipping=hasPermission("orders") && hasPermission("me_orders") && state.settings.businessSegment!=="delivery";
   const shipmentQuery=useOrderShipments(activeStoreId,showShipping);
   const shipments=showShipping?shipmentQuery.data:undefined;
   useEffect(()=>{setFreight(null);setShippingOnly(false);},[activeStoreId]);
@@ -995,6 +995,11 @@ function PedidosPage() {
           if (isEmployeeMode) {
             return (
               <div className={`flex items-center ${compact ? "flex-wrap gap-2" : "flex-nowrap justify-end gap-1.5"}`}>
+              {showShipping && activeStoreId && (shipments?.has(o.id)||!["cancelado","entregue"].includes(o.status)) &&
+                <button type="button" title="Melhor Envio" aria-label="Melhor Envio"
+                  onClick={()=>setFreight({store:activeStoreId,order:o})} className={actionButtonClass}>
+                  <Truck className="h-4 w-4 text-primary"/>
+                </button>}
                 <button
                   onClick={() => setEditing(o)}
                   title="Editar pedido"

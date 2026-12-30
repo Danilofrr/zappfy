@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import type { Order } from "@/lib/store";
+import { useStore, type Order } from "@/lib/store";
 
 const fields={name:"Nome",document:"CPF ou CNPJ",phone:"Telefone",email:"E-mail",address:"Rua",number:"Número",district:"Bairro",city:"Cidade",state_abbr:"UF"};
 type Contact=Record<string,string>;
@@ -52,11 +52,18 @@ function ContactFields({prefix,initial}:{prefix:string;initial:Contact}){
 
 // The sender profile is separate from connections, customer records and labels.
 const table=()=> (supabase as SupabaseClient).from("me_live_senders");
-const senderKey=(storeId:string)=>["me-live-sender",storeId];
+const senderKey=(storeId:string,userId?:string)=>["me-live-sender",storeId,userId];
+async function senderAction(storeId:string,action:string,sender?:Contact){
+  const {data,error}=await supabase.functions.invoke("melhor-envio-oficial",{body:{storeId,action,sender}});
+  if(error||!data||data.error)throw new Error(data?.error||"Remetente indisponível.");
+  return data;
+}
 function useSender(storeId:string){
+  const {user,access}=useStore();
   return useQuery({
-    queryKey:senderKey(storeId),retry:false,gcTime:0,staleTime:Infinity,
+    queryKey:senderKey(storeId,user?.id),retry:false,gcTime:0,staleTime:Infinity,
     queryFn:async()=>{
+      if(!access?.isOwner)return (await senderAction(storeId,"senderRead")).sender as Contact|null;
       const {data,error}=await table().select("sender").eq("store_id",storeId).maybeSingle();
       if(error)throw error;
       return (data?.sender??null) as Contact|null;
@@ -65,6 +72,7 @@ function useSender(storeId:string){
 }
 
 export function SenderSettings({storeId,origin}:{storeId:string;origin?:string}){
+  const {user,access}=useStore();
   const cache=useQueryClient();
   const {data,isPending,isError,refetch}=useSender(storeId);
   const [busy,setBusy]=useState(false);
@@ -75,10 +83,15 @@ export function SenderSettings({storeId,origin}:{storeId:string;origin?:string})
       return toast.error("Informe o telefone com DDD.");
     setBusy(true);
     try{
+      if(!access?.isOwner){
+        if(!sender)return;
+        await senderAction(storeId,"senderSave",sender);
+      }else{
       const query=sender?table().upsert({store_id:storeId,sender},{onConflict:"store_id,owner_id"}):table().delete().eq("store_id",storeId);
       const {error}=await query.select("store_id").single();
       if(error)throw error;
-      cache.setQueryData(senderKey(storeId),sender);
+      }
+      cache.setQueryData(senderKey(storeId,user?.id),sender);
       toast.success(sender?"Remetente salvo nesta loja.":"Remetente removido.");
     }catch{toast.error("Não foi possível atualizar o remetente. Tente novamente.");}
     finally{setBusy(false);}
@@ -91,7 +104,7 @@ export function SenderSettings({storeId,origin}:{storeId:string;origin?:string})
         <fieldset disabled={busy} className="space-y-3">
           <ContactFields key={String(!!data)} prefix="from" initial={data||{}}/>
           <Button type="submit">{busy?"Salvando…":"Salvar remetente"}</Button>
-          {data&&<Button type="button" variant="ghost" onClick={()=>{if(window.confirm("Remover o remetente desta loja?"))void persist(null);}}>Remover</Button>}
+          {access?.isOwner&&data&&<Button type="button" variant="ghost" onClick={()=>{if(window.confirm("Remover o remetente desta loja?"))void persist(null);}}>Remover</Button>}
         </fieldset>
       </form>}
   </details>;
@@ -102,13 +115,18 @@ function sameDocument(a:string,b:string){
   return digits.length===11&&digits===b.replace(/\D/g,"");
 }
 
-export function TestShippingContacts({storeId,order}:{storeId:string;order?:Order}){
+export function TestShippingContacts({storeId,order,useStoreSender}:{storeId:string;order?:Order;useStoreSender?:boolean}){
+  if(useStoreSender)return <ContactReview order={order} isError={false} useStoreSender/>;
+  return <OwnerContacts storeId={storeId} order={order}/>;
+}
+
+function OwnerContacts({storeId,order}:{storeId:string;order?:Order}){
   const {data,isPending,isError,dataUpdatedAt}=useSender(storeId);
   if(isPending)return <p role="status">Carregando remetente…</p>;
   return <ContactReview key={storeId+":"+dataUpdatedAt+":"+order?.id} data={data} order={order} isError={isError}/>;
 }
 
-function ContactReview({data,order,isError}:{data?:Contact|null;order?:Order;isError:boolean}){
+function ContactReview({data,order,isError,useStoreSender}:{useStoreSender?:boolean;data?:Contact|null;order?:Order;isError:boolean}){
   const recipient=order?orderContact(order):{document:""};
   const [duplicate,setDuplicate]=useState(()=>sameDocument(data?.document||"",recipient.document));
   return <div className="space-y-3" onChange={e=>{
@@ -119,11 +137,11 @@ function ContactReview({data,order,isError}:{data?:Contact|null;order?:Order;isE
       setDuplicate(sameDocument(String(form.get("fromdocument")??""),String(form.get("todocument")??"")));
     }
   }}>
-    <fieldset className="space-y-2">
+    {useStoreSender ? <p className="text-sm">O envio usará o remetente cadastrado pela loja.</p> : <fieldset className="space-y-2">
       <legend className="font-semibold text-sm">Remetente</legend>
       <p className="text-xs text-muted-foreground">{isError?"Falha ao carregar. Preencha manualmente.":data?"Dados salvos da loja. Alterações aqui valem só para este envio.":"Para reutilizar, salve em Integrações → Melhor Envio → Remetente."}</p>
       <ContactFields prefix="from" initial={data||{}}/>
-    </fieldset>
+    </fieldset>}
     <fieldset className="space-y-2">
       <legend className="font-semibold text-sm">Destinatário</legend>
       {order&&<p className="text-xs text-muted-foreground">Preenchido pelo pedido. Confira os dados de entrega. O pedido original não será alterado.</p>}
@@ -135,6 +153,6 @@ function ContactReview({data,order,isError}:{data?:Contact|null;order?:Order;isE
     <label className="block text-sm">Chave de acesso da NF-e
       <Input name="invoice" required inputMode="numeric" pattern="[0-9]{44}" maxLength={44} placeholder="44 dígitos da nota fiscal da venda"/>
     </label>
-    <label className="flex items-center gap-2 text-xs"><input type="checkbox" required name="reviewed"/>Conferi os dados da venda e os endereços de envio.</label>
+    <label className="flex items-center gap-2 text-xs"><input type="checkbox" required name="reviewed"/>Conferi os dados da venda e o endereço de entrega.</label>
   </div>;
 }

@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 const dimensions = { weight:"Peso (kg)", height:"Altura (cm)", width:"Largura (cm)", length:"Comprimento (cm)" };
 type Rate = {id:number;label:string;days:number|null;price:number};
 type Box = Record<keyof typeof dimensions,number>;
-type Info = {ready:boolean; connected:boolean; callback:string; origin?:string; packages:Record<string,Box>};
+type Info = {ready:boolean; connected:boolean; callback?:string; products?:{id:string;name:string}[]; origin?:string; packages:Record<string,Box>};
 const money=(n:number)=>n.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 
 export function MelhorEnvio(){
@@ -23,7 +23,8 @@ export function MelhorEnvio(){
 }
 
 function Panel({storeId}:{storeId:string}){
-  const {state}=useStore();
+  const {state,access,user}=useStore();
+  const owner=access?.isOwner===true;
   const [dirty,setDirty]=useState(false);
   const [busy,setBusy]=useState(false);
   const [productId,selectProduct]=useState("");
@@ -34,7 +35,7 @@ function Panel({storeId}:{storeId:string}){
     if(error || !data || data.error) throw Error(data?.error || "Não foi possível acessar o Melhor Envio.");
     return data;
   }
-  const status=useQuery<Info>({queryKey:["me-live",storeId],queryFn:()=>call("status"),retry:false,refetchOnWindowFocus:false});
+  const status=useQuery<Info>({queryKey:["me-live",storeId,user?.id],queryFn:()=>call("status"),retry:false,refetchOnWindowFocus:false});
   const info=status.data;
   async function run(task:()=>Promise<void>){
     if(busy)return;
@@ -60,13 +61,13 @@ function Panel({storeId}:{storeId:string}){
       <p className="text-sm rounded-lg bg-amber-500/10 p-3">Consultar o frete é grátis. Ao pagar uma etiqueta, o valor será descontado do saldo da sua conta no Melhor Envio.</p>
       <fieldset disabled={busy || status.isFetching} className="space-y-5 min-w-0">
         <div className="flex gap-2 flex-wrap">
-          <Button disabled={!info.ready} onClick={()=>run(async()=>{
+          {owner && <Button disabled={!info.ready} onClick={()=>run(async()=>{
             const r=await call("connect");
             if(new URL(r.url).origin!=="https://melhorenvio.com.br")throw Error("Endereço inválido.");
             window.location.assign(r.url);
-          })}>{info.connected?"Autorizar novamente":"Conectar Melhor Envio"}</Button>
+          })}>{info.connected?"Autorizar novamente":"Conectar Melhor Envio"}</Button>}
           <Button variant="outline" onClick={()=>{clear();setDirty(false);status.refetch();}}>Atualizar</Button>
-          {info.connected && <Button variant="ghost" onClick={()=>run(async()=>{
+          {owner && info.connected && <Button variant="ghost" onClick={()=>run(async()=>{
             if(!confirm("Desconectar esta conta? O CEP e os pacotes serão mantidos."))return;
             await call("disconnect");clear();await status.refetch();
           })}>Desconectar</Button>}
@@ -77,7 +78,7 @@ function Panel({storeId}:{storeId:string}){
           <h3 className="border-t pt-4 font-semibold">Origem e medidas de envio</h3>
           <select className="w-full bg-background border p-2 rounded-lg text-sm" aria-label="Produto" value={productId} onChange={e=>{selectProduct(e.target.value);setDirty(false);clear();}}>
             <option value="">Pacote padrão da loja</option>
-            {state.products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+            {(info.products??state.products).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
           <ShippingDefaults key={JSON.stringify([productId,info.origin,box,!!ownBox])}
             storeId={storeId} productId={productId} origin={info.origin} box={box}
@@ -96,7 +97,11 @@ function Panel({storeId}:{storeId:string}){
         </>}
       </fieldset>
     </section>
-    <aside className="border rounded-2xl p-5 bg-card text-sm space-y-3">
+    {!owner ? <aside className="rounded-2xl border p-5 space-y-3 text-sm">
+      <h3 className="font-semibold">Configurações da loja</h3>
+      <p>O remetente, o CEP e as medidas salvas serão usados nos próximos envios desta loja.</p>
+      <p>Somente o proprietário pode conectar ou desconectar a conta. O pagamento de etiquetas exige uma permissão separada.</p>
+    </aside> : <aside className="border rounded-2xl p-5 bg-card text-sm space-y-3">
       {info.connected && <div className="space-y-3 border-b pb-4">
         <h3 className="font-semibold">Envios por pedido</h3>
         <p>Em Pedidos e vendas, abra o caminhão verde para cotar e comprar o frete. Para pagar em lote, adicione os envios ao carrinho e finalize no Melhor Envio.</p>
@@ -111,6 +116,6 @@ function Panel({storeId}:{storeId:string}){
       <p>3. Salve os dados do remetente, confira o CEP e as medidas do pacote e consulte o frete.</p>
       <a target="_blank" rel="noreferrer" className="block text-primary" href="https://melhorenvio.com.br/">Abrir Melhor Envio ↗</a>
       <details><summary className="cursor-pointer">URL de retorno do aplicativo</summary><code className="break-all">{info.callback}</code></details>
-    </aside>
+    </aside>}
   </div>;
 }

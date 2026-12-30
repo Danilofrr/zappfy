@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Truck } from "lucide-react";
 import { toast } from "sonner";
-import type { Order } from "@/lib/store";
+import { useStore, type Order } from "@/lib/store";
 import { brl } from "@/lib/format";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -47,6 +47,8 @@ export function useOrderShipments(storeId:string|null|undefined,enabled:boolean)
 }
 
 export function OrderShipping({storeId,order,close}:{storeId:string;order:Order;close:()=>void}){
+  const {access,hasPermission}=useStore();
+  const canPay=hasPermission("me_pay");
   const cache=useQueryClient();
   const [busy,setBusy]=useState(false);
   const [link,setLink]=useState("");
@@ -100,7 +102,7 @@ export function OrderShipping({storeId,order,close}:{storeId:string;order:Order;
       {detail.isLoading && <p>Consultando envio…</p>}
       {(error||detail.error) && <p role="alert" className="text-sm text-destructive">{error||detail.error?.message}</p>}
       {detail.data && !row && <fieldset disabled={locked} className="space-y-4 min-w-0">
-        <ShippingDefaults key={JSON.stringify([detail.data.origin,detail.data.box,detail.data.source])}
+        <ShippingDefaults canSave={hasPermission("me_settings")} key={JSON.stringify([detail.data.origin,detail.data.box,detail.data.source])}
           storeId={storeId} orderId={order.id} origin={detail.data.origin} box={detail.data.box}
           packageKey={detail.data.packageKey} multi={detail.data.multi} source={detail.data.source}
           destination={destination} onDestination={v=>{reset();setDestination(v);}}
@@ -118,7 +120,7 @@ export function OrderShipping({storeId,order,close}:{storeId:string;order:Order;
           if(!f.has("reviewed"))return;
           void run("orderCart",{invoice:f.get("invoice"),box,destination,service:selected.id,price:selected.price,from:readContact(f,"from"),to:readContact(f,"to")});
         }}>
-          <TestShippingContacts storeId={storeId} order={order}/>
+          <TestShippingContacts useStoreSender={!access?.isOwner} storeId={storeId} order={order}/>
           <Button className="w-full">Adicionar ao carrinho</Button>
         </form>}
       </fieldset>}
@@ -132,13 +134,14 @@ export function OrderShipping({storeId,order,close}:{storeId:string;order:Order;
           </div>}
           <p className="text-xs text-muted-foreground break-all">{row.shipment_id}</p>
         </div>
-        {row.stage==="checkout" && <>
+        {row.stage==="checkout" && !canPay && <p>Envio no carrinho. Peça a alguém com permissão para pagar a etiqueta.</p>}
+        {row.stage==="checkout" && canPay && <>
           <Button onClick={()=>{
             if(window.confirm("Confirmar pagamento de "+brl(Number(row.price))+" com o saldo real do Melhor Envio?"))
               void run("orderPay",{shipmentId:row.shipment_id,confirmPayment:true,confirmedPrice:Number(row.price)});
           }}>Pagar {brl(Number(row.price))} com saldo</Button>
-          <a href="https://melhorenvio.com.br/" target="_blank" rel="noopener noreferrer" className="rounded-lg border p-3 text-center font-medium text-primary">Pagar no Melhor Envio ↗</a>
-          <p className="text-xs text-muted-foreground">Abra o carrinho no Melhor Envio e selecione um ou mais fretes. Se já pagou por lá, clique em Atualizar envio.</p>
+          {access?.isOwner && <><a href="https://melhorenvio.com.br/" target="_blank" rel="noopener noreferrer" className="rounded-lg border p-3 text-center font-medium text-primary">Pagar no Melhor Envio ↗</a>
+          <p className="text-xs text-muted-foreground">Abra o carrinho no Melhor Envio e selecione um ou mais fretes. Se já pagou por lá, clique em Atualizar envio.</p></>}
         </>}
         {row.stage==="generate" && <Button onClick={()=>run("orderGenerate",{shipmentId:row.shipment_id})}>Gerar etiqueta</Button>}
         {row.stage==="print" && <Button onClick={()=>run("orderPrint")}>Consultar impressão</Button>}

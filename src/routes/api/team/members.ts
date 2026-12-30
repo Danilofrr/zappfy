@@ -4,7 +4,7 @@ import { getAdminClient } from "@/lib/admin-client.server";
 
 const permissionsSchema = z.array(z.enum([
   "dashboard",
-  "orders",
+  "orders", "me_orders", "me_settings", "me_pay",
   "tracking",
   "inventory",
   "returns",
@@ -15,7 +15,11 @@ const permissionsSchema = z.array(z.enum([
   "checkout",
   "integrations",
   "settings",
-])).max(20);
+])).max(20).refine(keys =>
+  (!keys.includes("me_orders") || keys.includes("orders")) &&
+  (!keys.includes("me_pay") || keys.includes("me_orders")),
+  "Confira os acessos de Pedidos e Melhor Envio antes de liberar pagamentos."
+);
 
 const createSchema = z.object({
   storeId: z.string().uuid(),

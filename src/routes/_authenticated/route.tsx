@@ -72,6 +72,7 @@ export const Route = createFileRoute("/_authenticated")({
             const required = permissionForPath(location.pathname);
             const allowed =
               required === null ||
+              (required === "integrations" && permissions.includes("me_settings")) ||
               (required !== "owner" && permissions.includes(required));
 
             if (!allowed) {

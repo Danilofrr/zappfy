@@ -1,5 +1,8 @@
 export type TeamPermission =
   | "dashboard"
+  | "me_orders"
+  | "me_settings"
+  | "me_pay"
   | "orders"
   | "tracking"
   | "inventory"
@@ -20,6 +23,9 @@ export const TEAM_PERMISSION_OPTIONS: Array<{
   sensitive?: boolean;
 }> = [
   { key: "orders", label: "Pedidos", description: "Ver e gerenciar pedidos, clientes e status.", path: "/pedidos" },
+  { key: "me_orders", label: "Melhor Envio · Pedidos", description: "Inclui Pedidos. Permite cotar, adicionar ao carrinho, gerar e imprimir etiquetas pagas e rastrear.", path: "/pedidos" },
+  { key: "me_settings", label: "Melhor Envio · Integrações", description: "Consultar fretes e editar remetente (incluindo CPF ou CNPJ), CEP e medidas da loja. Não libera o Meta Ads.", path: "/integracoes", sensitive: true },
+  { key: "me_pay", label: "Melhor Envio · Pagar etiquetas", description: "Inclui Pedidos e Melhor Envio em Pedidos. Permite gastar o saldo real da loja após confirmar o valor.", path: "/pedidos", sensitive: true },
   { key: "couriers", label: "Motoboys", description: "Central de motoboys, carga, rotas, entregas e agendamentos.", path: "/motoboys" },
   { key: "tracking", label: "Rastreamento", description: "Acompanhar o rastreamento das entregas.", path: "/rastreamento" },
   { key: "checkout", label: "Checkout", description: "Acessar a personalização e o link público do checkout.", path: "/personalizar-checkout" },
@@ -29,7 +35,7 @@ export const TEAM_PERMISSION_OPTIONS: Array<{
   { key: "reports", label: "Relatórios", description: "Acessar relatórios e indicadores.", path: "/relatorios", sensitive: true },
   { key: "finance", label: "Financeiro e lucro", description: "Acessar custos, despesas, lucro, DRE, taxas e precificação.", path: "/financeiro", sensitive: true },
   { key: "dashboard", label: "Dashboard", description: "Ver a Dashboard principal. Exige acesso financeiro para mostrar lucro.", path: "/", sensitive: true },
-  { key: "integrations", label: "Integrações", description: "Acessar integrações conectadas à loja.", path: "/integracoes" },
+  { key: "integrations", label: "Integrações · Meta Ads", description: "Acessar a integração do Meta Ads. O Melhor Envio tem permissões próprias.", path: "/integracoes" },
   { key: "settings", label: "Configurações", description: "Alterar configurações gerais da loja.", path: "/configuracoes", sensitive: true },
 ];
 
@@ -76,6 +82,7 @@ export function firstAllowedPath(permissions: string[]) {
     "reports",
     "finance",
     "dashboard",
+    "me_settings",
     "integrations",
     "settings",
   ];

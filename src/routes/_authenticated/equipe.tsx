@@ -106,6 +106,11 @@ function EquipePage() {
         ? Array.from(new Set([...current, permission])) as TeamPermission[]
         : current.filter((item) => item !== permission);
 
+      if (checked && permission === "me_pay") next = [...new Set<TeamPermission>([...next, "me_orders", "orders"])];
+      if (checked && permission === "me_orders") next = [...new Set<TeamPermission>([...next, "orders"])];
+      if (!checked && permission === "orders") next = next.filter(k => k !== "me_orders" && k !== "me_pay");
+      if (!checked && permission === "me_orders") next = next.filter(k => k !== "me_pay");
+
       // Dashboard e relatórios financeiros dependem do Financeiro para não mostrar
       // números incompletos ou inconsistentes.
       if (checked && (permission === "dashboard" || permission === "reports")) {

@@ -18,13 +18,14 @@ function displayWeight(kg:number,unit:Unit){
 }
 type Parcel=Record<string,number>;
 type Props={
-  storeId:string;origin?:string|null;box?:Parcel;productId?:string;orderId?:string;
+  canSave?:boolean;storeId:string;origin?:string|null;box?:Parcel;productId?:string;orderId?:string;
   packageKey?:string|null;multi?:boolean;source?:string;
   destination?:string;onDestination?:(value:string)=>void;
   onChange:()=>void;onSaved:()=>void;
   onQuote?:(box:Parcel)=>void;
 };
 export function ShippingDefaults(p:Props){
+  const canSave=p.canSave!==false;
   const cache=useQueryClient();
   const [saving,setSaving]=useState(false);
   const [origin,setOrigin]=useState(p.origin??"");
@@ -43,7 +44,7 @@ export function ShippingDefaults(p:Props){
   function edit(){setBoxEdited(true);setChanged(true);setError("");p.onChange();}
   async function save(values?:FormData,toggle?:HTMLInputElement|null){
     if(!/^\d{5}-?\d{3}$/.test(origin)){setError("Confira os 8 dígitos do CEP de origem.");return;}
-    if(saving)return;
+    if(!canSave||saving)return;
     setSaving(true);setError("");
     try{
       const action=!values?"saveOrigin":p.orderId?"saveOrderPackage":"save";
@@ -72,21 +73,21 @@ export function ShippingDefaults(p:Props){
       if(originChanged){setError("Salve o novo CEP de origem antes de calcular.");return;}
       if(!/^\d{5}-?\d{3}$/.test(p.destination??"")){setError("Informe os 8 dígitos do CEP de destino.");return;}
       p.onQuote(readBox(f));
-    }else {const toggle=e.currentTarget.querySelector<HTMLInputElement>('input[name="makeDefault"]');void save(f,toggle);}
+    }else if(canSave){const toggle=e.currentTarget.querySelector<HTMLInputElement>('input[name="makeDefault"]');void save(f,toggle);}
   }}>
     <fieldset disabled={saving} className="space-y-3 min-w-0">
       <div className="grid grid-cols-2 gap-3 text-sm">
-        <label>CEP de origem da loja<Input required inputMode="numeric" pattern="[0-9]{5}-?[0-9]{3}" maxLength={9}
+        <label>CEP de origem da loja<Input readOnly={!canSave} required inputMode="numeric" pattern="[0-9]{5}-?[0-9]{3}" maxLength={9}
           placeholder="00000-000" value={origin} onChange={e=>{setOrigin(e.target.value);setChanged(true);setError("");p.onChange();}}/></label>
         {p.onDestination && <label>CEP de destino<Input inputMode="numeric" maxLength={9} placeholder="00000-000"
           value={p.destination} onChange={e=>{p.onDestination?.(e.target.value);setError("");}}/></label>}
-        {!p.onDestination && <Button className="self-end" type="button" variant="outline" disabled={!originChanged||boxEdited} onClick={()=>save()}>Salvar só o CEP</Button>}
+        {canSave && !p.onDestination && <Button className="self-end" type="button" variant="outline" disabled={!originChanged||boxEdited} onClick={()=>save()}>Salvar só o CEP</Button>}
       </div>
-      {p.onDestination && originChanged && !boxEdited && <Button type="button" variant="outline" size="sm" onClick={()=>save()}>Salvar só o CEP</Button>}
+      {canSave && p.onDestination && originChanged && !boxEdited && <Button type="button" variant="outline" size="sm" onClick={()=>save()}>Salvar só o CEP</Button>}
       <div className="rounded-xl bg-muted/50 border p-3 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-1">
           <strong className="text-sm">{defaultOnly?"Pacote padrão da loja":p.multi?"Pacote do pedido":"Pacote por unidade"}</strong>
-          <span className="text-xs text-muted-foreground">{changed?"Alterações não salvas":!p.box?"Sem medidas":p.source==="estimated"?"Estimativa":p.source==="default"?"Padrão da loja":"Salvo"}</span>
+          <span className="text-xs text-muted-foreground">{changed?(canSave?"Alterações não salvas":"Neste envio"):!p.box?"Sem medidas":p.source==="estimated"?"Estimativa":p.source==="default"?"Padrão da loja":"Salvo"}</span>
         </div>
         <div className="grid grid-cols-3 gap-2 items-end">
           <div className="col-span-3 flex items-end gap-2">
@@ -115,12 +116,12 @@ export function ShippingDefaults(p:Props){
           </label>)}
         </div>
         <p className="text-xs text-muted-foreground">{defaultOnly?"Usado por unidade onde ainda não há medidas próprias.":p.multi?"Confira o volume completo. As medidas salvas valem para os mesmos produtos e quantidades.":"As medidas deste produto têm prioridade sobre o padrão da loja."}</p>
-        {!defaultOnly&&!p.multi && <label className="flex gap-2 text-sm items-center">
+        {canSave&&!defaultOnly&&!p.multi && <label className="flex gap-2 text-sm items-center">
           <input type="checkbox" name="makeDefault" onChange={edit}/>Usar também como padrão da loja
         </label>}
-        <Button variant="outline" className="w-full" type="submit" disabled={!!p.orderId&&!p.packageKey}>
+        {canSave ? <Button variant="outline" className="w-full" type="submit" disabled={!!p.orderId&&!p.packageKey}>
           <Save className="size-4"/>{saving?"Salvando…":defaultOnly?"Salvar CEP e pacote padrão":p.multi?"Salvar CEP e combinação":"Salvar CEP e pacote do produto"}
-        </Button>
+        </Button> : <p className="text-xs">As medidas informadas valem somente para este envio.</p>}
       </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {p.onQuote && <Button className="w-full" type="submit" value="quote" disabled={!origin||originChanged}>Calcular frete</Button>}

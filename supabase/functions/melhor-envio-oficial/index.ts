@@ -1,3 +1,4 @@
+import {employeeCan} from "./permissions.ts";
 import {pack,packageKey,verifiedEvent} from "./packing.ts";
 import {createClient} from "npm:@supabase/supabase-js@2";
 import {cep,parcel,rates} from "./freight.ts";
@@ -303,13 +304,41 @@ Deno.serve(async req=>{
     if(!jwt) return json({},401);
     const {data:{user}}=await db.auth.getUser(jwt);
     if(!user) return json({},401);
-    const b=await req.json(), store_id=b.storeId, owner_id=user.id;
-    await owner(store_id,owner_id);
+    const b=await req.json(), store_id=b.storeId;
+    if(typeof store_id!=="string" || typeof b.action!=="string")return json({},400);
+    const store=check(await db.from("stores").select("owner_id").eq("id",store_id).maybeSingle());
+    const owner_id=store?.owner_id;
+    if(!owner_id)return json({error:"Loja indisponível."},403);
+    const isOwner=owner_id===user.id;
+    if(!isOwner){
+      const member=check(await db.from("team_members").select("permissions")
+        .eq("store_id",store_id).eq("member_user_id",user.id).eq("active",true).maybeSingle());
+      if(!employeeCan(member?.permissions,b.action))
+        return json({error:"Acesso não autorizado para esta operação."},403);
+    }
     const own=()=>table().select("*").eq("store_id",store_id).eq("owner_id",owner_id);
     const row=check(await own().maybeSingle());
     const update=async (patch:object)=>check(await table().update({...patch,updated_at:new Date().toISOString()})
       .eq("store_id",store_id).eq("owner_id",owner_id).eq("updated_at",row.updated_at).select("store_id").single());
-    if(b.action==="status") return json({ready,connected:!!row?.refresh_token,origin:row?.origin,packages:row?.packages??{},callback});
+    if(b.action==="status"){
+      const products=isOwner?undefined:check(await db.from("products").select("id,name").eq("store_id",store_id).order("name"));
+      return json({ready,connected:!!row?.refresh_token,origin:row?.origin,packages:row?.packages??{},
+        callback:isOwner?callback:undefined,products});
+    }
+    const senderRow=async()=>check(await db.from("me_live_senders").select("sender")
+      .eq("store_id",store_id).eq("owner_id",owner_id).maybeSingle())?.sender??null;
+    if(b.action==="senderRead")return json({sender:await senderRow()});
+    if(b.action==="senderSave"){
+      const sender=Object.fromEntries(["name","document","phone","email","address","number","district","city","state_abbr"]
+        .map(key=>[key,String(b.sender?.[key]??"").trim()]));
+      cartAddress(sender,cep(row?.origin),"remetente");
+      check(await db.from("me_live_senders").upsert({store_id,owner_id,sender},{onConflict:"store_id,owner_id"}));
+      return json({ok:true});
+    }
+    if(!isOwner && b.action==="orderCart"){
+      b.from=await senderRow();
+      if(!b.from)throw new Failure("Peça ao responsável para salvar o remetente da loja em Integrações.");
+    }
     if(b.action==="disconnect"){
       if(row)await update({nonce:null,valid_until:null,access_token:null,refresh_token:null,expires_at:null});
       return json({ok:true});

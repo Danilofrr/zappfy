@@ -158,6 +158,7 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
     if (!access) return false;
     if (access.isOwner) return true;
     const permission = permissionForPath(to);
+    if (permission === "integrations" && hasPermission("me_settings")) return true;
     if (permission === "owner") return false;
     return permission === null || hasPermission(permission);
   };
