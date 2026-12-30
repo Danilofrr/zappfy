@@ -1,4 +1,5 @@
-import {labelPdf,LabelError} from "./label.ts";
+import {PDFDocument,PageSizes} from "npm:pdf-lib@1.17.1";
+import {labelPdf,LabelError,needsDace} from "./label.ts";
 import {cartDocument, ContentError, summarize} from "./content.ts";
 import {employeeCan} from "./permissions.ts";
 import {pack,packageKey,verifiedEvent} from "./packing.ts";
@@ -227,7 +228,7 @@ async function orderAction(b:any,row:any,token:string,api:(path:string,data:obje
       if(current.stage!=="print")throw new Failure("Aguarde a geração da etiqueta.");
       if(b.format==="pdf"){
         try{
-          const bytes=await labelPdf(current.shipment_id,token,contact);
+          const bytes=await printDocuments(current.shipment_id,token);
           // Supabase Functions clients decode octet-stream responses as a Blob.
           return new Response(bytes,{headers:{...headers,"Content-Type":"application/octet-stream",
             "Content-Disposition":"attachment; filename=etiqueta.pdf","X-Content-Type-Options":"nosniff"}});
@@ -301,6 +302,41 @@ async function orderAction(b:any,row:any,token:string,api:(path:string,data:obje
   check(await scope(shipments().update({stage:paying?"generate":"print",updated_at:new Date().toISOString()}))
     .eq("shipment_id",current.shipment_id).eq("stage",lock));
   return {shipment:await get()};
+}
+
+// Keep each official page intact, including the original barcodes and QR code.
+async function printDocuments(id:string,token:string){
+  const [label,includeDace]=await Promise.all([labelPdf(id,token,contact),needsDace(id,token,contact)]);
+  if(!includeDace)return label;
+  let dace:Uint8Array;
+  try{
+    dace=await labelPdf(id,token,contact,fetch,"dace");
+  }catch{
+    throw new LabelError("A etiqueta já existe, mas a DACE não pôde ser baixada. Tente abrir novamente sem repetir a compra.");
+  }
+  const [left,right]=await Promise.all([PDFDocument.load(label),PDFDocument.load(dace)]);
+  const out=await PDFDocument.create();
+  out.setTitle("Etiqueta e declaração de conteúdo (DACE)");
+  const [width,height]=PageSizes.A4;
+  const margin=14.2, gap=8.5;
+  const column=(width-2*margin-gap)/2;
+  const pages=[...left.getPages(),...right.getPages()];
+  if(!left.getPageCount()||!right.getPageCount())throw new LabelError("Confira os documentos do envio.");
+  if(pages.some(p=>p.getRotation().angle!==0)){
+    for(const doc of [left,right]){
+      for(const p of await out.copyPages(doc,doc.getPageIndices()))out.addPage(p);
+    }
+  }else{
+    for(let i=0;i<pages.length;i++){
+      const p=pages[i];
+      const {x,y,width:w,height:h}=p.getCropBox();
+      const embedded=await out.embedPage(p,{left:x,bottom:y,right:x+w,top:y+h});
+      const scale=Math.min(column/w,(height-2*margin)/h);
+      const sheet=i%2===0?out.addPage(PageSizes.A4):out.getPage(Math.floor(i/2));
+      sheet.drawPage(embedded,{x:margin+(i%2)*(column+gap),y:height-margin-h*scale,width:w*scale,height:h*scale});
+    }
+  }
+  return new Uint8Array(await out.save());
 }
 
 async function printLink(api:(path:string,data:object)=>Promise<any>,id:string){

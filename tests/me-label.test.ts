@@ -62,3 +62,31 @@ test("não segue outros buckets, domínios parecidos ou listas ambíguas",async(
     assert.equal(requests,1);
   }
 });
+
+import {needsDace} from "../supabase/functions/melhor-envio-oficial/label.ts";
+
+test("documentos de postagem distinguem DACE e NF-e para o mesmo pedido",async()=>{
+  for(const [order,expected] of [
+    [{non_commercial:true,dce:{},invoice:null},true],
+    [{non_commercial:false,dce:null,invoice:{key:"example"}},false],
+    [{non_commercial:true,dce:null},true],
+    [{data:{dce:{}}},true],
+  ] as const){
+    assert.equal(await needsDace("order","token","mail",async url=>{
+      assert.equal(String(url),"https://melhorenvio.com.br/api/v2/me/orders/order");
+      return Response.json(order);
+    }),expected);
+  }
+});
+test("falhas ou id divergente não resultam em impressão incompleta",async()=>{
+  for(const response of [Response.json({}),Response.json({id:"other",non_commercial:false}),new Response(null,{status:503})])
+    await assert.rejects(()=>needsDace("order","token","mail",async()=>response));
+});
+test("DACE usa a rota oficial e o id da mesma etiqueta",async()=>{
+  const file=await labelPdf("abc","token","mail",async(url,opts)=>{
+    assert.equal(String(url),"https://melhorenvio.com.br/api/v2/me/imprimir/dace/pdf/abc");
+    assert.equal(new Headers(opts?.headers).get("authorization"),"Bearer token");
+    return new Response(pdf);
+  },"dace");
+  assert.equal(new TextDecoder().decode(file),pdf);
+});

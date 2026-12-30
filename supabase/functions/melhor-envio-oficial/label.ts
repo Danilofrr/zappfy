@@ -41,10 +41,10 @@ function singleFile(body:unknown,id:string):unknown {
   return values.length===1?values[0]:null;
 }
 
-export async function labelPdf(id:string, token:string, contact:string, get:typeof fetch=fetch) {
+export async function labelPdf(id:string, token:string, contact:string, get:typeof fetch=fetch,document:"label"|"dace"="label") {
   const signal=AbortSignal.timeout(18000);
   const headers={Accept:"application/pdf, application/json, application/octet-stream", "User-Agent":"Zappfy ("+contact+")"};
-  let url=new URL(provider+"/api/v2/me/imprimir/pdf/"+encodeURIComponent(id));
+  let url=new URL(provider+"/api/v2/me/imprimir/"+(document==="dace"?"dace/":"")+"pdf/"+encodeURIComponent(id));
   for(let hop=0;hop<3;hop++){
     const res=await get(url,{redirect:"manual",signal,headers:hop===0?{...headers,Authorization:"Bearer "+token}:headers});
     let next=res.headers.get("location");
@@ -75,4 +75,19 @@ export async function labelPdf(id:string, token:string, contact:string, get:type
     url=target;
   }
   throw new LabelError("Não foi possível ler o PDF da etiqueta já gerada. Tente abrir novamente, sem repetir a compra.");
+}
+
+export async function needsDace(id:string,token:string,contact:string,get:typeof fetch=fetch){
+  const response=await get(provider+"/api/v2/me/orders/"+encodeURIComponent(id),{
+    redirect:"error",signal:AbortSignal.timeout(8500),
+    headers:{Accept:"application/json","User-Agent":"Zappfy ("+contact+")",Authorization:"Bearer "+token}
+  });
+  if(!response.ok)throw new LabelError("Não foi possível conferir os documentos do envio. Tente abrir novamente.");
+  const body=await response.json();
+  const order=body?.data??body;
+  if(!order || (order.id && order.id!==id))
+    throw new LabelError("Não foi possível confirmar o envio do pedido.");
+  if(order.dce || order.non_commercial===true)return true;
+  if(order.invoice || order.non_commercial===false)return false;
+  throw new LabelError("O Melhor Envio ainda não confirmou o tipo de documento.");
 }
