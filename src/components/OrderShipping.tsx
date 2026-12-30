@@ -1,3 +1,4 @@
+import { TestShippingContacts, readContact } from "@/components/TestShippingContacts";
 import { ShippingDefaults } from "@/components/ShippingDefaults";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -7,7 +8,7 @@ import type { Order } from "@/lib/store";
 import { brl } from "@/lib/format";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
 const stages={
@@ -20,7 +21,6 @@ type Shipment={
 };
 type Rate={id:number;label:string;price:number;days:number|null};
 
-const fields={name:"Nome",document:"CPF",phone:"Telefone",email:"E-mail",address:"Rua",number:"Número",district:"Bairro",city:"Cidade",state_abbr:"UF"};
 
 async function request(storeId:string,action:string,params:object={}){
   const {data,error}=await supabase.functions.invoke("melhor-envio",{body:{storeId,action,...params}});
@@ -48,22 +48,12 @@ export function useOrderShipments(storeId:string|null|undefined,enabled:boolean)
 
 export function OrderShipping({storeId,order,close}:{storeId:string;order:Order;close:()=>void}){
   const cache=useQueryClient();
-  const [useTestOrder,setUseTestOrder]=useState(false);
-  const first=order.items[0];
-  const [city,uf]=order.city.split(/\s*\/\s*/);
-  const parts=order.address.match(/^(.+?)[,\s]+(?:n[º°.]?\s*)?(\d+[a-z]?|s\/n)(?:\s*,.*)?$/i);
-  const recipient:Record<string,string>={
-    name:order.customer,phone:order.phone,city,state_abbr:uf||"",district:order.district,
-    address:parts?.[1]||order.address,number:parts?.[2]||"",
-    document:first?.cpf||order.notes?.match(/CPF:\s*([\d.-]+)/i)?.[1]||"",
-    email:first?.email||order.notes?.match(/E-?mail:\s*([^\s]+)/i)?.[1]||""
-  };
   const [busy,setBusy]=useState(false);
   const [link,setLink]=useState("");
   const [rates,setRates]=useState<Rate[]>();
   const [selected,setSelected]=useState<Rate>();
   const [error,setError]=useState("");
-  const [destination,setDestination]=useState(()=>String((order.items[0] as {cep?:string})?.cep ||
+  const [destination,setDestination]=useState(()=>String((order.items.find(it=>(it as {cep?:string}).cep) as {cep?:string})?.cep ||
     order.notes?.match(/CEP\s*:\s*(\d{5}-?\d{3})/i)?.[1]||""));
   const [box,setBox]=useState<Record<string,number>>();
   const call=(action:string,params:object={})=>request(storeId,action,{orderId:order.id,...params});
@@ -118,20 +108,10 @@ export function OrderShipping({storeId,order,close}:{storeId:string;order:Order;
         {selected && <form autoComplete="off" className="space-y-3" onSubmit={e=>{
           e.preventDefault();
           const f=new FormData(e.currentTarget);
-          const read=(prefix:string)=>Object.fromEntries(Object.keys(fields).map(k=>[k,f.get(prefix+k)]));
-          void run("orderCart",{box,destination,service:selected.id,price:selected.price,from:read("from"),to:read("to")});
+          if(!f.has("sandboxConfirmed"))return;
+          void run("orderCart",{box,destination,service:selected.id,price:selected.price,from:readContact(f,"from"),to:readContact(f,"to")});
         }}>
-          <p className="text-sm">Para proteger o cliente, use contatos e documentos de teste no Sandbox.</p>
-          {["from","to"].map(prefix=><fieldset key={prefix} className="grid grid-cols-2 gap-2">
-            <legend className="font-semibold text-sm mb-2">{prefix==="from"?"Remetente":"Destinatário"} de teste</legend>
-            {prefix==="to" && <label className="col-span-2 flex gap-2 items-center text-xs">
-              <input type="checkbox" checked={useTestOrder} onChange={e=>setUseTestOrder(e.target.checked)}/>
-              Este pedido é fictício. Preencher os dados do destinatário para teste.
-            </label>}
-            {Object.entries(fields).map(([k,title])=><label key={k+String(prefix==="to"&&useTestOrder)} className="text-xs">{title}
-              <Input name={prefix+k} type={k==="email"?"email":"text"} required defaultValue={prefix==="to"&&useTestOrder?recipient[k]:k==="name"?(prefix==="from"?"Loja Teste":"Pessoa Teste"):k==="email"?prefix+"@example.com":""}/>
-            </label>)}
-          </fieldset>)}
+          <TestShippingContacts storeId={storeId} order={order}/>
           <Button className="w-full">Adicionar ao carrinho de teste</Button>
         </form>}
       </fieldset>}
