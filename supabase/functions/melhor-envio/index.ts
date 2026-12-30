@@ -26,6 +26,45 @@ function configurationError(id:string,secret:string,email:string){
 const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, x-client-info, content-type","Cache-Control":"no-store","Referrer-Policy":"no-referrer"};
 const table=()=>db.from("me_sandbox");
 class Failure extends Error {}
+
+function cartAddress(input:Record<string,unknown>,postal_code:string,role:string){
+  const field=(key:string)=>String(input?.[key]??"").trim();
+  const document=field("document").replace(/[.\s-]/g,"");
+  const phone=field("phone").replace(/[\s()-]/g,"").replace(/^\+55/,"");
+  const state_abbr=field("state_abbr").toUpperCase();
+  const email=field("email");
+  if(!/^\d{11}$/.test(document)) throw new Failure("CPF do "+role+": informe os 11 dígitos, incluindo zeros à esquerda.");
+  for(const size of [9,10]){
+    let sum=0;
+    for(let i=0;i<size;i++) sum+=Number(document[i])*(size+1-i);
+    if(/^(\d)\1+$/.test(document) || (sum*10%11)%10!==Number(document[size]))
+      throw new Failure("CPF do "+role+" inválido. Confira os dígitos.");
+  }
+  if(!/^\d{10,11}$/.test(phone)) throw new Failure("Telefone do "+role+": informe DDD e número.");
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Failure("Confira o e-mail do "+role+".");
+  if(!/^[A-Z]{2}$/.test(state_abbr)) throw new Failure("Confira a UF do "+role+".");
+  if(["name","address","number","district","city"].some(key=>!field(key))) throw new Failure("Complete o nome e endereço do "+role+".");
+  return {name:field("name"),phone,email,document,address:field("address"),number:field("number"),
+    district:field("district"),city:field("city"),state_abbr,postal_code,country_id:"BR"};
+}
+
+// Only return recognized field labels, never the raw provider response or customer data.
+function invalidFields(body:any){
+  const labels:Record<string,string>={document:"CPF",postal_code:"CEP",state_abbr:"UF",city:"cidade",name:"nome",phone:"telefone",email:"e-mail",district:"bairro",address:"rua",number:"número",service:"serviço",products:"produtos",volumes:"pacote",insurance_value:"seguro",agency:"agência",invoice:"nota fiscal",height:"altura",weight:"peso",length:"comprimento",width:"largura",unitary_value:"valor unitário",options:"opções de envio",state_register:"inscrição estadual"};
+  const fields=new Set<string>();
+  function scan(node:unknown,path:string[]=[]) {
+    if(node && typeof node==="object" && !Array.isArray(node) && path.length<5){
+      for(const [key,value] of Object.entries(node)) scan(value,[...path,...key.split(/[.\[\]]+/).filter(Boolean)]);
+      return;
+    }
+    const label=path.slice().reverse().find(k=>Object.hasOwn(labels,k));
+    const side=path[0]==="from"?"remetente":path[0]==="to"?"destinatário":"";
+    if(label || side) fields.add((side?side+" · ":"")+(label?labels[label]:"dados"));
+  }
+  scan(body?.errors??body);
+  return fields.size?"Melhor Envio (422). Confira: "+[...fields].slice(0,5).join(", ")+".":"Melhor Envio (422). Confira os dados do envio e se cada CEP corresponde à cidade e à UF.";
+}
+
 function check(result:any){
   if(result.error) throw new Failure("Falha ao acessar a configuração.");
   return result.data;
@@ -41,6 +80,7 @@ async function post(path:string,body:object,token?:string){
     if(reason==="invalid_grant")
       throw new Failure("Autorização inválida ou expirada. Volte à Zappfy e conecte novamente, sem recarregar esta página.");
   }
+  if(res.status===422 && path!=="/oauth/token") throw new Failure(invalidFields(await res.json().catch(()=>null)));
   if(!res.ok) throw new Failure("Melhor Envio retornou "+res.status+". Confira os dados e a autorização.");
   return res.json();
 }
@@ -115,17 +155,15 @@ Deno.serve(async req=>{
     const api=(path:string,data:object)=>post("/api/v2/me/"+path,data,token);
     if(b.action==="quote" || b.action==="cart"){
       const origin=cep(row.origin),destination=cep(b.destination),box=parcel(row.packages[b.productId]);
+      const from=b.action==="cart"?cartAddress(b.from,origin,"remetente"):undefined;
+      const to=b.action==="cart"?cartAddress(b.to,destination,"destinatário"):undefined;
       const product=check(await db.from("products").select("price").eq("store_id",store_id).eq("id",b.productId).single());
       const options={insurance_value:Number(product.price),receipt:false,own_hand:false};
       const quotes=rates(await api("shipment/calculate",{from:{postal_code:origin},to:{postal_code:destination},package:box,options}));
       if(b.action==="quote") return json({quotes});
       const rate=quotes.find(q=>q.id===b.service && q.price===b.price);
       if(!rate) return json({error:"O frete mudou. Faça outra cotação."});
-      const address=(input:any,postal_code:string)=>{
-        const {name,phone,email,document,address,number,district,city,state_abbr}=input;
-        return {name,phone,email,document,address,number,district,city,state_abbr,postal_code,country_id:"BR"};
-      };
-      const entry=await api("cart",{service:rate.id,from:address(b.from,origin),to:address(b.to,destination),
+      const entry=await api("cart",{service:rate.id,from,to,
         products:[{name:"Produto de teste",quantity:1,unitary_value:options.insurance_value}],
         volumes:[box],options:{...options,non_commercial:true,platform:"Zappfy"}});
       return json({id:entry.id,price:entry.price});
