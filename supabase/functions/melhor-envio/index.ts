@@ -1,4 +1,4 @@
-import {pack,verifiedEvent} from "./packing.ts";
+import {pack,packageKey,verifiedEvent} from "./packing.ts";
 import {createClient} from "npm:@supabase/supabase-js@2";
 import {cep,parcel,rates} from "./freight.ts";
 
@@ -186,7 +186,10 @@ async function orderAction(b:any,row:any,token:string,api:(path:string,data:obje
   if(action==="orderRead"){
     let box;
     try{box=pack(order.items,row.packages).box;}catch{ /* Allow manual measurements */ }
-    return {shipment:current,origin:row.origin,box};
+    const key=packageKey(order.items);
+    const multi=order.items.length!==1||Number(order.items[0]?.qty)!==1;
+    const source=key && row.packages[key]?"saved":multi?"estimated":"default";
+    return {shipment:current,origin:row.origin,box,source,multi,packageKey:key};
   }
   if(action==="orderTrack"||action==="orderPrint"){
     if(!current?.shipment_id)throw new Failure("Ainda não há uma etiqueta para este pedido.");
@@ -295,10 +298,29 @@ Deno.serve(async req=>{
         .order("order_id").range(offset,offset+499))});
     }
     if(!row?.refresh_token) return json({error:"Conecte uma conta de teste."});
-    if(b.action==="save"){
-      const product=check(await db.from("products").select("id").eq("store_id",store_id).eq("id",b.productId).single());
-      await update({origin:cep(b.origin),packages:{...row.packages,[product.id]:parcel(b.box)}});
-      return json({ok:true});
+    if(b.action==="saveOrigin"){
+      const origin=cep(b.origin);
+      await update({origin});
+      return json({ok:true,origin});
+    }
+    if(b.action==="save"||b.action==="saveOrderPackage"){
+      const origin=cep(b.origin),box=parcel(b.box);
+      let key:string;
+      if(b.action==="saveOrderPackage"){
+        const order=check(await db.from("orders").select("items").eq("store_id",store_id).eq("id",b.orderId).single());
+        const current=packageKey(order.items);
+        if(!current || b.packageKey!==current)throw new Failure("Os itens mudaram ou estão sem produto. Reabra o pedido.");
+        key=current;
+      }else if(b.defaultOnly===true){
+        key="$default";
+      }else{
+        const product=check(await db.from("products").select("id").eq("store_id",store_id).eq("id",b.productId).single());
+        key=product.id;
+      }
+      const packages={...row.packages,[key]:box};
+      if(b.makeDefault===true && !key.startsWith("kit:"))packages["$default"]=box;
+      await update({origin,packages});
+      return json({ok:true,origin,box});
     }
     let token=row.access_token;
     if(Date.parse(row.expires_at)<Date.now()+120000){
@@ -321,7 +343,7 @@ Deno.serve(async req=>{
       return json(await orderAction(b,row,token,api));
     }
     if(b.action==="quote" || b.action==="cart"){
-      const origin=cep(row.origin),destination=cep(b.destination),box=parcel(row.packages[b.productId]);
+      const origin=cep(row.origin),destination=cep(b.destination),box=parcel(row.packages[b.productId]??row.packages["$default"]);
       const from=b.action==="cart"?cartAddress(b.from,origin,"remetente"):undefined;
       const to=b.action==="cart"?cartAddress(b.to,destination,"destinatário"):undefined;
       const product=check(await db.from("products").select("price").eq("store_id",store_id).eq("id",b.productId).single());

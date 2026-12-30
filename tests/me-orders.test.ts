@@ -22,3 +22,18 @@ test("webhook aceita somente a assinatura do corpo exato",async()=>{
  assert.equal(await verifiedEvent(body,sig,"other"),null);
  assert.equal(await verifiedEvent(body,"","test"),null);
 });
+test("o padrão completa produtos sem alterar o cadastro individual",()=>{
+  const boxes={a,$default:{...a,weight:.75}};
+  assert.equal(pack(items,boxes).box.weight,1.75);
+  assert.deepEqual(pack([{...items[0],qty:1}],boxes).box,a);
+  assert.equal(pack([items[1]],boxes).box.weight,.75);
+});
+test("pacote salvo para a combinação exata prevalece e não vira medida unitária",()=>{
+  const saved={...a,height:19,weight:1.1};
+  const boxes={a,b:a,"kit:a=2,b=1":saved};
+  assert.deepEqual(pack(items,boxes).box,saved);
+  assert.deepEqual(pack([...items].reverse(),boxes).box,saved);
+  assert.deepEqual(pack([items[1],...Array(2).fill({...items[0],qty:1})],boxes).box,saved);
+  assert.deepEqual(pack(items,boxes,a).box,a);
+  assert.equal(pack([items[0]],boxes).box.height,16);
+});

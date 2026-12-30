@@ -1,3 +1,4 @@
+import { ShippingDefaults } from "@/components/ShippingDefaults";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Truck } from "lucide-react";
@@ -18,7 +19,7 @@ type Shipment={
   tracking:string|null;shipment_status:string|null;updated_at:string
 };
 type Rate={id:number;label:string;price:number;days:number|null};
-const dimensions={weight:"Peso (kg)",height:"Altura (cm)",width:"Largura (cm)",length:"Comprimento (cm)"};
+
 const fields={name:"Nome",document:"CPF",phone:"Telefone",email:"E-mail",address:"Rua",number:"Número",district:"Bairro",city:"Cidade",state_abbr:"UF"};
 
 async function request(storeId:string,action:string,params:object={}){
@@ -67,7 +68,7 @@ export function OrderShipping({storeId,order,close}:{storeId:string;order:Order;
   const [box,setBox]=useState<Record<string,number>>();
   const call=(action:string,params:object={})=>request(storeId,action,{orderId:order.id,...params});
   const key=["order-shipment",storeId,order.id];
-  const detail=useQuery<{shipment:Shipment|null;origin?:string;box?:Record<string,number>}>({
+  const detail=useQuery<{shipment:Shipment|null;origin?:string;box?:Record<string,number>;packageKey?:string;multi?:boolean;source?:string}>({
     queryKey:key,queryFn:()=>call("orderRead"),retry:false,refetchOnWindowFocus:false,refetchOnMount:"always"
   });
   const row=detail.data?.shipment;
@@ -88,7 +89,7 @@ export function OrderShipping({storeId,order,close}:{storeId:string;order:Order;
       if(["orderCart","orderPay","orderGenerate"].includes(action))void detail.refetch();
     }finally{setBusy(false);}
   }
-  const measured=box??detail.data?.box;
+
   return <Dialog open onOpenChange={open=>{if(!open&&!busy)close();}}>
     <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
       <DialogHeader>
@@ -101,26 +102,13 @@ export function OrderShipping({storeId,order,close}:{storeId:string;order:Order;
       <p className="text-xs text-muted-foreground">Sandbox · Sem cobrança ou postagem real. Use dados fictícios. A simulação não altera os motoboys nem o status da venda.</p>
       {detail.isLoading && <p>Consultando envio…</p>}
       {(error||detail.error) && <p role="alert" className="text-sm text-destructive">{error||detail.error?.message}</p>}
-      {detail.data && !row && !detail.data.origin && <p>Salve o CEP de origem em Integrações → Melhor Envio.</p>}
-      {detail.data?.origin && !row && <fieldset disabled={locked} className="space-y-4 min-w-0">
-        <form className="space-y-3" onSubmit={e=>{
-          e.preventDefault();reset();
-          const f=new FormData(e.currentTarget);
-          const parcel=Object.fromEntries(Object.keys(dimensions).map(k=>[k,Number(f.get(k))]));
-          void run("orderQuote",{destination,box:parcel});
-        }}>
-          <div className="grid grid-cols-2 gap-3 text-sm">
-            <label>CEP da loja<Input readOnly value={detail.data.origin}/></label>
-            <label>CEP de destino<Input required pattern="[0-9]{5}-?[0-9]{3}" value={destination} onChange={e=>{reset();setDestination(e.target.value);}}/></label>
-          </div>
-          <p className="text-xs text-muted-foreground">Confira o pacote completo. A estimativa empilha os itens em um volume. Se faltarem medidas, preencha os quatro campos.</p>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {Object.entries(dimensions).map(([k,title])=><label key={k} className="text-xs">{title}
-              <Input name={k} required type="number" min="0.001" step="any" max="1000" defaultValue={measured?.[k]} onChange={reset}/>
-            </label>)}
-          </div>
-          <Button className="w-full" type="submit">{locked?"Aguarde…":"Calcular frete"}</Button>
-        </form>
+      {detail.data && !row && <fieldset disabled={locked} className="space-y-4 min-w-0">
+        <ShippingDefaults key={JSON.stringify([detail.data.origin,detail.data.box,detail.data.source])}
+          storeId={storeId} orderId={order.id} origin={detail.data.origin} box={detail.data.box}
+          packageKey={detail.data.packageKey} multi={detail.data.multi} source={detail.data.source}
+          destination={destination} onDestination={v=>{reset();setDestination(v);}}
+          onChange={reset} onSaved={()=>{reset();setBox(undefined);}}
+          onQuote={parcel=>{reset();void run("orderQuote",{destination,box:parcel});}}/>
         {rates?.length===0 && <p>Sem opções para este pacote e CEP.</p>}
         {rates?.map(r=><label key={r.id} className="flex items-center gap-2 text-sm border rounded-xl p-3 cursor-pointer">
           <input type="radio" name="service" checked={selected?.id===r.id} onChange={()=>setSelected(r)}/>

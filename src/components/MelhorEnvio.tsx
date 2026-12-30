@@ -1,3 +1,4 @@
+import { ShippingDefaults } from "@/components/ShippingDefaults";
 import { Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription } from "@/components/ui/dialog";
 import { CheckoutView } from "@/components/CheckoutView";
 import { useCallback, useState } from "react";
@@ -69,7 +70,8 @@ function Panel({storeId}:{storeId:string}){
   function clear(){
     selectRate(undefined);setRates(undefined);setLabel(undefined);setTracking(undefined);setLookupId("");setLink("");
   }
-  const box=info?.packages[productId];
+  const ownBox=info?.packages[productId];
+  const box=ownBox??info?.packages["$default"];
   if(!info) return <div className="p-5 border rounded-xl">{status.error?.message || "Consultando a loja…"}
     {status.error && <Button variant="outline" onClick={()=>status.refetch()}>Tentar novamente</Button>}</div>;
   return <div className="grid gap-5 lg:grid-cols-3 items-start">
@@ -96,25 +98,17 @@ function Panel({storeId}:{storeId:string}){
         </div>
         {!info.ready && <p className="text-sm">Aguardando configuração do aplicativo de testes pelo administrador da Zappfy.</p>}
         {info.connected && <>
-          <h3 className="border-t pt-4 font-semibold">Simular envio de uma unidade</h3>
+          <h3 className="border-t pt-4 font-semibold">Origem e medidas de envio</h3>
           <select className="w-full bg-background border p-2 rounded-lg text-sm" aria-label="Produto" value={productId} onChange={e=>{selectProduct(e.target.value);setDirty(false);clear();}}>
-            <option value="">Escolha o produto</option>
+            <option value="">Pacote padrão da loja</option>
             {state.products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
-          {productId && <form key={productId+status.dataUpdatedAt} className="grid gap-3 sm:grid-cols-2" onChange={()=>{clear();setDirty(true);}} onSubmit={e=>{
-            e.preventDefault();const f=new FormData(e.currentTarget);
-            run(async()=>{
-              await call("save",{productId,origin:f.get("origin"),box:Object.fromEntries(Object.keys(dimensions).map(k=>[k,Number(f.get(k))]))});
-              clear();await status.refetch();setDirty(false);toast.success("Pacote salvo para esta loja.");
-            });
-          }}>
-            <label className="text-sm sm:col-span-2">CEP de origem da loja<Input required name="origin" defaultValue={info.origin} pattern="[0-9]{5}-?[0-9]{3}"/></label>
-            {Object.entries(dimensions).map(([k,title])=><label key={k} className="text-sm">{title}
-              <Input type="number" step="any" min="0.001" max="1000" name={k} required defaultValue={box?.[k as keyof Box]}/>
-            </label>)}
-            <Button type="submit" variant="outline">Salvar pacote</Button>
-          </form>}
-          {box && !dirty && <form className="flex gap-2 items-end flex-wrap" onSubmit={e=>{
+          <ShippingDefaults key={JSON.stringify([productId,info.origin,box,!!ownBox])}
+            storeId={storeId} productId={productId} origin={info.origin} box={box}
+            source={productId&&!ownBox?"default":"saved"}
+            onChange={()=>{clear();setDirty(true);}} onSaved={()=>{clear();setDirty(false);}}/>
+          {!productId && <p className="text-xs text-muted-foreground">Selecione um produto acima para simular o frete ou salvar medidas específicas.</p>}
+          {productId && box && !dirty && <form className="flex gap-2 items-end flex-wrap" onSubmit={e=>{
             e.preventDefault();clear();run(async()=>setRates((await call("quote",{productId,destination})).quotes));
           }}>
             <label className="text-sm">CEP de destino<Input required value={destination} pattern="[0-9]{5}-?[0-9]{3}" onChange={e=>{clear();setDestination(e.target.value);}}/></label>
