@@ -57,7 +57,7 @@ function Panel({storeId}:{storeId:string}){
           <p className="text-sm text-muted-foreground">{info.connected?"Conta conectada":"Conecte a conta da sua loja"}</p>
         </div>
       </div>
-      <p className="text-sm rounded-lg bg-amber-500/10 p-3">Conta oficial · As cotações são gratuitas. Compras de etiquetas usam saldo real.</p>
+      <p className="text-sm rounded-lg bg-amber-500/10 p-3">Consultar o frete é grátis. Ao pagar uma etiqueta, o valor será descontado do saldo da sua conta no Melhor Envio.</p>
       <fieldset disabled={busy || status.isFetching} className="space-y-5 min-w-0">
         <div className="flex gap-2 flex-wrap">
           <Button disabled={!info.ready} onClick={()=>run(async()=>{
@@ -106,9 +106,9 @@ function Panel({storeId}:{storeId:string}){
         </details>
       </div>}
       <h3 className="font-semibold">Como conectar</h3>
-      <p>1. Entre na conta da loja e autorize a Zappfy.</p>
-      <p>2. Volte a Integrações → Melhor Envio e atualize a conexão.</p>
-      <p>3. Salve as medidas do produto embalado e simule um frete.</p>
+      <p>1. Clique em “Conectar Melhor Envio”, entre na conta da loja e autorize a Zappfy.</p>
+      <p>2. Volte a Integrações → Melhor Envio e clique em “Atualizar”.</p>
+      <p>3. Salve os dados do remetente, confira o CEP e as medidas do pacote e consulte o frete.</p>
       <a target="_blank" rel="noreferrer" className="block text-primary" href="https://melhorenvio.com.br/">Abrir Melhor Envio ↗</a>
       <details><summary className="cursor-pointer">URL de retorno do aplicativo</summary><code className="break-all">{info.callback}</code></details>
     </aside>
