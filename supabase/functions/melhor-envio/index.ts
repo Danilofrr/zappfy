@@ -105,6 +105,50 @@ async function authorize(u:URL){
     .eq("owner_id",row.owner_id).eq("updated_at",now).select("store_id").single());
   return "Conta de testes conectada. Volte à Zappfy e clique em Atualizar.";
 }
+
+function shipmentRecord(payload:any,id:string,strict=false){
+  const data=payload?.data??payload;
+  const keyed=data?.[id];
+  if(keyed && (!keyed.id || keyed.id===id)) return keyed;
+  const rows=Array.isArray(data)?data:[data];
+  return rows.find(r=>r?.id===id || (!r?.id && r?.order_id===id)) ??
+    (!strict && rows.length===1 && !rows[0]?.id && !rows[0]?.order_id ? rows[0] : null);
+}
+function carrierCode(row:any){
+  const code=[row?.tracking,row?.tracking_code,row?.tracking?.code,row?.volumes?.[0]?.tracking]
+    .find(c=>typeof c==="string" && /^[a-z0-9._-]{3,80}$/i.test(c.trim()));
+  return code?.trim() || null;
+}
+function trackingView(order:any,summary:any){
+  const labels:Record<string,string>={pending:"Pendente",released:"Liberado para postagem",
+    posted:"Postado",delivered:"Entregue",undelivered:"Não entregue",suspended:"Suspenso",
+    canceled:"Cancelado",cancelled:"Cancelado",generated:"Etiqueta gerada",printed:"Etiqueta impressa",
+    paid:"Pago",expired:"Expirado",in_transit:"Em trânsito",returned:"Devolvido"};
+  const tracking=carrierCode(order)??carrierCode(summary);
+  const state=[order?.status,summary?.status].find(x=>typeof x==="string" && Object.hasOwn(labels,x));
+  if(!state && !tracking) throw new Failure("Rastreio indisponível. Confira o ID do envio e consulte novamente em alguns minutos.");
+  return {status:state?labels[state]:"Status indisponível",tracking};
+}
+async function lookupTracking(id:string,token:string){
+  // The tracking endpoint may cache the pre-generation response for an hour.
+  let order;
+  try {
+    const response=await fetch(host+"/api/v2/me/orders/search?q="+encodeURIComponent(id),{
+      redirect:"error",signal:AbortSignal.timeout(8000),
+      headers:{Accept:"application/json","User-Agent":"Zappfy ("+contact+")",Authorization:"Bearer "+token}
+    });
+    if(response.ok) order=shipmentRecord(await response.json(),id,true);
+  } catch { /* Fall back to the tracking endpoint below. */ }
+  let summary;
+  if(!carrierCode(order) || !order?.status){
+    try {
+      summary=shipmentRecord(await post("/api/v2/me/shipment/tracking",{orders:[id]},token),id);
+    } catch(e) { if(!order) throw e; }
+  }
+  const result=trackingView(order,summary);
+  return {...result,status:result.tracking?result.status:result.status+" · Código ainda indisponível na API. Consulte a etiqueta de teste."};
+}
+
 Deno.serve(async req=>{
   if(req.method==="OPTIONS") return new Response(null,{headers});
   const json=(data:unknown,status=200)=>Response.json(data,{headers,status});
@@ -171,9 +215,7 @@ Deno.serve(async req=>{
     if(!/^[a-f0-9-]{36}$/i.test(b.id??"")) return json({error:"Etiqueta inválida."});
     const orders=[b.id];
     if(b.action==="tracking"){
-      const result=await api("shipment/tracking",{orders});
-      const item=result[b.id]??result[0];
-      return json({status:item?.status??"Pendente",tracking:item?.tracking??null});
+      return json(await lookupTracking(b.id,token));
     }
     if(b.action==="print"){
       const link=new URL((await api("shipment/print",{orders,mode:"private"})).url);
