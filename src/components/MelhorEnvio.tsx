@@ -1,3 +1,4 @@
+import { TestShippingContacts, readContact, SenderSettings } from "@/components/TestShippingContacts";
 import { ShippingDefaults } from "@/components/ShippingDefaults";
 import { Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription } from "@/components/ui/dialog";
 import { CheckoutView } from "@/components/CheckoutView";
@@ -12,7 +13,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 const dimensions = { weight:"Peso (kg)", height:"Altura (cm)", width:"Largura (cm)", length:"Comprimento (cm)" };
-const address = { name:"Nome", document:"CPF", phone:"Telefone", email:"E-mail", address:"Rua", number:"Número", district:"Bairro", city:"Cidade", state_abbr:"UF" };
 type Rate = {id:number;label:string;days:number|null;price:number};
 type Box = Record<keyof typeof dimensions,number>;
 type Info = {ready:boolean; connected:boolean; callback:string; origin?:string; packages:Record<string,Box>};
@@ -98,6 +98,7 @@ function Panel({storeId}:{storeId:string}){
         </div>
         {!info.ready && <p className="text-sm">Aguardando configuração do aplicativo de testes pelo administrador da Zappfy.</p>}
         {info.connected && <>
+          <SenderSettings storeId={storeId} origin={info.origin}/>
           <h3 className="border-t pt-4 font-semibold">Origem e medidas de envio</h3>
           <select className="w-full bg-background border p-2 rounded-lg text-sm" aria-label="Produto" value={productId} onChange={e=>{selectProduct(e.target.value);setDirty(false);clear();}}>
             <option value="">Pacote padrão da loja</option>
@@ -120,20 +121,17 @@ function Panel({storeId}:{storeId:string}){
             <span className="flex-1">{r.label} · {r.days==null?"Prazo a consultar":r.days+" dia(s) úteis"}</span>
             <strong>{money(r.price)}</strong>
           </label>)}
-          {selected && !label && <form className="space-y-4" onSubmit={e=>{
+          {selected && !label && <form autoComplete="off" className="space-y-4" onSubmit={e=>{
             e.preventDefault();const f=new FormData(e.currentTarget);
-            const read=(prefix:string)=>Object.fromEntries(Object.keys(address).map(k=>[k,f.get(prefix+k)]));
+            if(!f.has("sandboxConfirmed"))return;
             run(async()=>{
-              const r=await call("cart",{productId,destination,service:selected.id,price:selected.price,from:read("from"),to:read("to")});
+              const r=await call("cart",{productId,destination,service:selected.id,price:selected.price,from:readContact(f,"from"),to:readContact(f,"to")});
               if(!r.id)throw Error("Confira o carrinho no Sandbox.");
               setTracking(undefined);setLabel({id:r.id,price:r.price,stage:"checkout"});
             });
           }}>
-            {["from","to"].map(prefix=><fieldset key={prefix} className="grid sm:grid-cols-2 gap-2">
-              <legend className="font-semibold mb-2">{prefix==="from"?"Remetente":"Destinatário"} de teste</legend>
-              {Object.entries(address).map(([k,title])=><label className="text-xs" key={k}>{title}<Input required name={prefix+k}/></label>)}
-            </fieldset>)}
-            <Button type="submit">Adicionar ao carrinho de teste</Button>
+            <TestShippingContacts storeId={storeId} />
+          <Button type="submit">Adicionar ao carrinho de teste</Button>
           </form>}
           {label && <div className="border rounded-xl p-4 space-y-3 text-sm">
             <p className="break-all">Envio de teste {label.id} {label.price && money(Number(label.price))}</p>
