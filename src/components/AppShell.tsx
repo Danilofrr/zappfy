@@ -1,3 +1,4 @@
+import { WorkspaceHeader, ZappfyBrand } from "@/components/WorkspaceHeader";
 import { BusinessSegmentSetup } from "@/components/BusinessSegmentSetup";
 import { businessSegmentInfo, segmentNavLabel } from "@/lib/business-segments";
 import { Link, useRouterState } from "@tanstack/react-router";
@@ -131,13 +132,6 @@ function WorkspaceSwitch({ personal, onNavigate }: { personal: boolean; onNaviga
       </Link>
     </div>
   );
-}
-
-function ZappfyBrand() {
-  return <div className="zappfy-brand flex items-center gap-2.5" aria-label="Zappfy">
-    <img src="/logo-bubble.png" alt="" className="h-9 w-9 shrink-0 object-contain" />
-    <span className="text-[25px] font-extrabold tracking-[-0.06em] text-foreground">Zapp<span className="text-primary">fy</span></span>
-  </div>;
 }
 
 export function AppShell({ children, title, subtitle, actions }: { children: ReactNode; title: string; subtitle?: string; actions?: ReactNode }) {
@@ -331,18 +325,7 @@ export function AppShell({ children, title, subtitle, actions }: { children: Rea
 
         {/* Main */}
         <main className="flex-1 min-w-0">
-          <div className="border-b border-border bg-card/85">
-            <div className="mx-auto max-w-[1500px] flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 lg:px-8 py-5">
-              <div className="min-w-0">
-                <h1 className="text-2xl lg:text-[27px] font-bold tracking-tight leading-tight">{title}</h1>
-                {subtitle && <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>}
-              </div>
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                {actions}
-                <ThemeToggle className="hidden lg:grid" />
-              </div>
-            </div>
-          </div>
+          <WorkspaceHeader title={title} subtitle={subtitle} actions={actions} />
           <div className="mx-auto max-w-[1500px] px-4 sm:px-6 lg:px-8 py-5 lg:py-7 pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-8">
             {!personal && pathname!=="/configuracoes" && segment===null && canUsePersonal && <BusinessSegmentSetup key={access?.storeId} onboarding />}
             {children}
